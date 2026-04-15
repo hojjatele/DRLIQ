@@ -1,248 +1,173 @@
 """
-VANET Environment for DRLIQ Algorithm - Corrected Version
+vanet_env.py - محیط VANET برای الگوریتم DRLIQ
+اصلاحات اعمال‌شده:
+  1. state = per-link 60-dim (15 همسایه × 4 متریک)  ← بدون progress leakage
+  2. تابع پاداش خطی پایدار (بدون exp overflow)
+  3. grid-based initialization برای اتصال بهتر
+  4. کلاس Vehicle مجزا در vehicle.py
 """
-
 import numpy as np
-from config import SIMULATION_AREA, VEHICLE_CONFIG, COMM_CONFIG, QOS_TARGETS, DRL_CONFIG
+from config import SIMULATION_AREA, VEHICLE_CONFIG, DRL_CONFIG, QOS_TARGETS, TRAINING_CONFIG
+from vehicle import Vehicle
 from metrics import MetricsCalculator
-from utils import calculate_distance
 
 
-class Vehicle:
-    """Vehicle node in VANET"""
-
-    def __init__(self, vehicle_id, position=None, velocity=None):
-        self.id = vehicle_id
-
-        if position is None:
-            self.position = np.array([
-                np.random.uniform(0, SIMULATION_AREA['width']),
-                np.random.uniform(0, SIMULATION_AREA['height'])
-            ], dtype=np.float32)
-        else:
-            self.position = np.array(position, dtype=np.float32)
-
-        if velocity is None:
-            speed = np.random.uniform(VEHICLE_CONFIG['min_speed'],
-                                     VEHICLE_CONFIG['max_speed'])
-            angle = np.random.uniform(0, 2 * np.pi)
-            self.velocity = np.array([speed * np.cos(angle),
-                                     speed * np.sin(angle)], dtype=np.float32)
-        else:
-            self.velocity = np.array(velocity, dtype=np.float32)
-
-        self.comm_radius = VEHICLE_CONFIG['communication_radius']
-        self.queue_length = np.random.randint(0, 20)
-        self.max_queue_size = 100
-        self.neighbors = []
-
-    def update_position(self, dt=0.1):
-        """Update vehicle position"""
-        self.position += self.velocity * dt
-
-        # Wrap around boundaries
-        self.position[0] = self.position[0] % SIMULATION_AREA['width']
-        self.position[1] = self.position[1] % SIMULATION_AREA['height']
-
-        # Random direction change
-        if np.random.random() < 0.05:
-            speed = np.linalg.norm(self.velocity)
-            angle = np.arctan2(self.velocity[1], self.velocity[0])
-            angle += np.random.uniform(-0.3, 0.3)
-            self.velocity = np.array([speed * np.cos(angle),
-                                     speed * np.sin(angle)], dtype=np.float32)
-
-    def is_neighbor(self, other_vehicle):
-        """Check if another vehicle is within communication range"""
-        if self.id == other_vehicle.id:
-            return False
-        distance = calculate_distance(self.position, other_vehicle.position)
-        return distance <= self.comm_radius
+def _dist(p1, p2) -> float:
+    return float(np.linalg.norm(np.array(p1) - np.array(p2)))
 
 
 class VANETEnvironment:
-    """VANET Environment for DRL-based routing"""
 
-    def __init__(self, num_vehicles=None):
-        self.num_vehicles = num_vehicles or VEHICLE_CONFIG['num_vehicles']
-        self.metrics_calculator = MetricsCalculator()
+    def __init__(self, num_vehicles: int = None):
+        self.num_vehicles     = num_vehicles or VEHICLE_CONFIG['num_vehicles']
+        self.max_neighbors    = DRL_CONFIG['max_neighbors']        # 15
+        self.state_dim        = DRL_CONFIG['state_dim']            # 4
+        self.observation_dim  = self.max_neighbors * self.state_dim  # 60
+        self.action_dim       = self.max_neighbors
+        self.metrics_calc     = MetricsCalculator()
 
-        self.max_neighbors = 15
-        self.state_dim = DRL_CONFIG['state_dim']
-        self.observation_dim = self.max_neighbors * self.state_dim
-        self.action_dim = self.max_neighbors
+        self.vehicles         = []
+        self.source           = None
+        self.destination      = None
+        self.current_node     = None
+        self.current_neighbors= []
+        self.visited_nodes    = set()
+        self.step_count       = 0
+        self.max_steps        = TRAINING_CONFIG['max_steps_per_episode']
+        self.total_delay      = 0.0
+        self.total_hops       = 0
 
+    # ==================================================================
+    def reset(self) -> np.ndarray:
+        # --- grid-based initialization با اغتشاش تصادفی ---
         self.vehicles = []
-        self.source = None
-        self.destination = None
-        self.current_node = None
-        self.current_neighbors = []
-        self.visited_nodes = set()
-
-        self.step_count = 0
-        self.max_steps = 30
-        self.total_delay = 0
-        self.total_hops = 0
-
-    def reset(self):
-        """Reset the environment"""
-        # Create vehicles in a grid-like pattern for better connectivity
-        self.vehicles = []
-        grid_size = int(np.sqrt(self.num_vehicles)) + 1
-        cell_width = SIMULATION_AREA['width'] / grid_size
-        cell_height = SIMULATION_AREA['height'] / grid_size
-
+        g = int(np.ceil(np.sqrt(self.num_vehicles)))
+        cw = SIMULATION_AREA['width']  / g
+        ch = SIMULATION_AREA['height'] / g
         for i in range(self.num_vehicles):
-            row = i // grid_size
-            col = i % grid_size
-
-            # Add randomness within cell
-            pos_x = col * cell_width + np.random.uniform(0, cell_width * 0.8)
-            pos_y = row * cell_height + np.random.uniform(0, cell_height * 0.8)
-
-            vehicle = Vehicle(i, position=[pos_x, pos_y])
-            self.vehicles.append(vehicle)
+            row = i // g
+            col = i % g
+            px  = col * cw + np.random.uniform(0, cw * 0.8)
+            py  = row * ch + np.random.uniform(0, ch * 0.8)
+            self.vehicles.append(Vehicle(i, position=[px, py]))
 
         self._update_all_neighbors()
 
-        # Select source with good connectivity
-        connected_vehicles = [v for v in self.vehicles if len(v.neighbors) >= 2]
-        if not connected_vehicles:
-            connected_vehicles = self.vehicles
+        # انتخاب source با حداقل ۲ همسایه
+        candidates = [v for v in self.vehicles if len(v.neighbors) >= 2] or self.vehicles
+        self.source = np.random.choice(candidates)
 
-        self.source = np.random.choice(connected_vehicles)
+        # انتخاب destination نه خیلی نزدیک نه خیلی دور
+        R = VEHICLE_CONFIG['communication_radius']
+        W = SIMULATION_AREA['width']
+        valid_dst = [v for v in self.vehicles
+                     if v.id != self.source.id
+                     and R < _dist(self.source.position, v.position) < W * 0.7]
+        if not valid_dst:
+            valid_dst = [v for v in self.vehicles if v.id != self.source.id]
+        self.destination = np.random.choice(valid_dst)
 
-        # Select destination (not too close, not too far)
-        valid_destinations = []
-        for v in self.vehicles:
-            if v.id != self.source.id:
-                dist = calculate_distance(self.source.position, v.position)
-                if VEHICLE_CONFIG['communication_radius'] < dist < SIMULATION_AREA['width'] * 0.7:
-                    valid_destinations.append(v)
-
-        if not valid_destinations:
-            valid_destinations = [v for v in self.vehicles if v.id != self.source.id]
-
-        self.destination = np.random.choice(valid_destinations)
-        self.current_node = self.source
+        self.current_node  = self.source
         self.visited_nodes = {self.source.id}
-
-        self.step_count = 0
-        self.total_delay = 0
-        self.total_hops = 0
+        self.step_count    = 0
+        self.total_delay   = 0.0
+        self.total_hops    = 0
 
         return self._get_state()
 
+    # ==================================================================
     def _update_all_neighbors(self):
-        """Update neighbor lists for all vehicles"""
-        for vehicle in self.vehicles:
-            vehicle.neighbors = [v for v in self.vehicles if vehicle.is_neighbor(v)]
+        for v in self.vehicles:
+            v.neighbors = [u for u in self.vehicles if v.is_in_range(u)]
 
-    def _get_state(self):
-        """Get current state as metrics vector"""
-        # Filter neighbors (exclude visited nodes for better exploration)
-        all_neighbors = self.current_node.neighbors
-        unvisited_neighbors = [n for n in all_neighbors if n.id not in self.visited_nodes]
+    # ==================================================================
+    def _get_state(self) -> np.ndarray:
+        """
+        بردار 60-dim:  برای هر همسایه  [P, L, R_norm, Pe]
+        همسایگان بر اساس فاصله تا مقصد مرتب می‌شوند.
+        ⚠️  هیچ اطلاعات progress/geographicاي داخل state نیست.
+        """
+        all_nbrs  = self.current_node.neighbors
+        unvisited = [n for n in all_nbrs if n.id not in self.visited_nodes]
+        pool      = unvisited if unvisited else all_nbrs
 
-        # Prefer unvisited, but include visited if needed
-        if len(unvisited_neighbors) >= 1:
-            self.current_neighbors = unvisited_neighbors[:self.max_neighbors]
-        else:
-            self.current_neighbors = all_neighbors[:self.max_neighbors]
-
-        # Sort neighbors by distance to destination
-        self.current_neighbors.sort(
-            key=lambda n: calculate_distance(n.position, self.destination.position)
-        )
+        # مرتب‌سازی بر اساس فاصله تا مقصد (برای GPSR-like behavior در baseline‌ها)
+        pool.sort(key=lambda n: _dist(n.position, self.destination.position))
+        self.current_neighbors = pool[:self.max_neighbors]
 
         state = np.zeros(self.observation_dim, dtype=np.float32)
-
-        for i, neighbor in enumerate(self.current_neighbors):
-            if i >= self.max_neighbors:
-                break
-            metrics = self.metrics_calculator.get_all_metrics(self.current_node, neighbor)
-
-            # Add distance to destination as implicit info (encoded in metrics)
-            dist_to_dest = calculate_distance(neighbor.position, self.destination.position)
-            max_dist = np.sqrt(SIMULATION_AREA['width']**2 + SIMULATION_AREA['height']**2)
-            progress = 1 - (dist_to_dest / max_dist)  # Higher is better
-
-            # Modify state to include progress
-            metrics[2] = 0.5 * metrics[2] + 0.5 * progress  # Blend with rate
-
-            state[i * self.state_dim:(i + 1) * self.state_dim] = metrics
-
+        for i, nbr in enumerate(self.current_neighbors):
+            metrics = self.metrics_calc.get_all_metrics(self.current_node, nbr)
+            state[i * self.state_dim: (i + 1) * self.state_dim] = metrics
         return state
 
-    def step(self, action):
-        """Execute one routing step"""
+    # ==================================================================
+    def step(self, action: int):
         self.step_count += 1
-        info = {'success': False, 'reason': 'ongoing', 'hops': 0, 'delay': 0}
+        info = {'success': False, 'reason': 'ongoing', 'hops': 0, 'delay': 0.0}
 
-        # Check valid action
         if len(self.current_neighbors) == 0:
-            return self._get_state(), -5.0, True, {'success': False, 'reason': 'no_neighbors', 'hops': 0, 'delay': 0}
+            return self._get_state(), -5.0, True,                    {'success': False, 'reason': 'no_neighbors', 'hops': 0, 'delay': 0.0}
 
-        if action >= len(self.current_neighbors):
-            action = len(self.current_neighbors) - 1
-
+        action = min(action, len(self.current_neighbors) - 1)
         next_hop = self.current_neighbors[action]
 
-        # Calculate metrics
-        metrics = self.metrics_calculator.get_all_metrics(self.current_node, next_hop)
-        P_ij, L_ij, R_normalized, Pe_ij = metrics
+        # محاسبه متریک‌های لینک انتخاب‌شده
+        P  = self.metrics_calc.calculate_interruption_probability(self.current_node, next_hop)
+        L  = self.metrics_calc.calculate_network_load(self.current_node, next_hop)
+        R  = self.metrics_calc.calculate_transmission_rate(self.current_node, next_hop)
+        Pe = self.metrics_calc.calculate_error_rate(self.current_node, next_hop)
+        R_max  = self.metrics_calc.B * np.log2(1.0 + 1e8)
+        R_norm = float(np.clip(R / R_max, 0.0, 1.0))
 
-        # Calculate delay for this hop
-        hop_delay = self.metrics_calculator.calculate_delay(self.current_node, next_hop)
+        hop_delay = self.metrics_calc.calculate_delay(self.current_node, next_hop)
         self.total_delay += hop_delay
-        self.total_hops += 1
+        self.total_hops  += 1
 
-        # Check transmission success
-        transmission_success = np.random.random() > P_ij * 0.3  # Reduced failure rate
-
-        if not transmission_success:
+        # شبیه‌سازی موفقیت ارسال
+        tx_success = np.random.random() > (Pe * 0.5)
+        if not tx_success:
             reward = -1.0
-            done = self.step_count >= self.max_steps
-            info = {'success': False, 'reason': 'tx_failed', 'hops': self.total_hops, 'delay': self.total_delay}
-            return self._get_state(), reward, done, info
+            done   = self.step_count >= self.max_steps
+            return self._get_state(), reward, done,                    {'success': False, 'reason': 'tx_failed',
+                    'hops': self.total_hops, 'delay': self.total_delay}
 
-        # Move to next hop
+        # انتقال گره فعلی
         self.visited_nodes.add(next_hop.id)
         self.current_node = next_hop
 
-        # Check if destination reached
+        # ===================== تابع پاداش خطی (فرمول اصلاح‌شده) =====================
+        # پاداش QoS: وزن‌دار خطی − بدون exp overflow
+        w1, w2, w3, w4 = 0.35, 0.20, 0.30, 0.15
+        qos = w1*(1.0-P) + w2*(1.0-L) + w3*R_norm + w4*(1.0-Pe)
+
+        # پیشرفت جغرافیایی
+        old_dist = _dist(self.source.position,    self.destination.position)
+        new_dist = _dist(self.current_node.position, self.destination.position)
+        progress = (old_dist - new_dist) / max(old_dist, 1.0)
+
         if self.current_node.id == self.destination.id:
-            reward = 20.0 - 0.1 * self.total_hops  # Bonus minus hop penalty
-            info = {'success': True, 'reason': 'delivered', 'hops': self.total_hops, 'delay': self.total_delay}
-            return self._get_state(), reward, True, info
+            # پاداش تحویل + کاهش بر اساس تعداد هاپ
+            reward = 20.0 - 0.3 * self.total_hops + qos
+            info   = {'success': True, 'reason': 'delivered',
+                      'hops': self.total_hops, 'delay': self.total_delay}
+            return self._get_state(), float(np.clip(reward, -5.0, 25.0)), True, info
 
-        # Check if destination is neighbor
         if self.destination in self.current_node.neighbors:
-            reward = 5.0  # Close to destination
+            reward = 5.0 + qos
         else:
-            # Reward based on progress
-            old_dist = calculate_distance(self.source.position, self.destination.position)
-            new_dist = calculate_distance(self.current_node.position, self.destination.position)
-            progress = (old_dist - new_dist) / old_dist if old_dist > 0 else 0
+            reward = 2.0 * progress + qos - 0.2   # جریمه گام
+        # ============================================================================
 
-            # QoS-based reward
-            qos_reward = (np.exp(-P_ij) + np.exp(-L_ij) + R_normalized + np.exp(-Pe_ij)) / 4
-
-            reward = 2.0 * progress + qos_reward - 0.1  # Small step penalty
-
-        # Update positions
-        for vehicle in self.vehicles:
-            vehicle.update_position(dt=0.05)
+        # به‌روزرسانی موقعیت‌ها
+        for v in self.vehicles:
+            v.update_position(dt=0.05)
         self._update_all_neighbors()
 
         done = self.step_count >= self.max_steps
-        if done:
-            reward -= 3.0  # Penalty for not reaching destination
-            info = {'success': False, 'reason': 'timeout', 'hops': self.total_hops, 'delay': self.total_delay}
+        if done and self.current_node.id != self.destination.id:
+            reward -= 3.0   # جریمه timeout
 
-        return self._get_state(), reward, done, info
-
-    def render(self):
-        """Print current state"""
-        print(f"Step: {self.step_count}, Current: {self.current_node.id}, "
-              f"Dest: {self.destination.id}, Neighbors: {len(self.current_neighbors)}")
+        info = {'success': False, 'reason': 'timeout' if done else 'ongoing',
+                'hops': self.total_hops, 'delay': self.total_delay}
+        return self._get_state(), float(np.clip(reward, -5.0, 25.0)), done, info

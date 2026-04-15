@@ -1,7 +1,10 @@
 """
-Deep Q-Network Agent for DRLIQ - Corrected Version
+dqn_agent.py - عامل Dueling Double DQN با Prioritized Experience Replay
+اصلاحات:
+  - gradient clip از 10 → 5
+  - LR scheduler
+  - ε از 1.0 شروع می‌شود
 """
-
 import numpy as np
 import torch
 import torch.nn as nn
@@ -12,220 +15,178 @@ import random
 from config import DRL_CONFIG
 
 device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-print(f"Using device: {device}")
 
 
-class DQNetwork(nn.Module):
-    """Deep Q-Network with Dueling architecture"""
+# ──────────────────────────────────────────────────────────────
+class DuelingDQNetwork(nn.Module):
+    """
+    معماری Dueling DQN:
+      Input (60) → FC(256)+BN+ReLU → FC(256)+BN+ReLU
+        ├─ Value Stream:     FC(128)+ReLU → FC(1)      → V(s)
+        └─ Advantage Stream: FC(128)+ReLU → FC(15)     → A(s,a)
+      Q(s,a) = V(s) + A(s,a) − mean(A)
+    """
 
-    def __init__(self, state_dim, action_dim, hidden_layers=None):
-        super(DQNetwork, self).__init__()
+    def __init__(self, state_dim: int, action_dim: int):
+        super().__init__()
+        hl = DRL_CONFIG['hidden_layers']   # [256, 256, 128]
 
-        if hidden_layers is None:
-            hidden_layers = DRL_CONFIG['hidden_layers']
-
-        # Feature extraction layers
-        self.feature_layers = nn.Sequential(
-            nn.Linear(state_dim, hidden_layers[0]),
-            nn.ReLU(),
-            nn.BatchNorm1d(hidden_layers[0]),
-            nn.Linear(hidden_layers[0], hidden_layers[1]),
-            nn.ReLU(),
-            nn.BatchNorm1d(hidden_layers[1]),
+        self.feature = nn.Sequential(
+            nn.Linear(state_dim, hl[0]), nn.ReLU(), nn.BatchNorm1d(hl[0]),
+            nn.Linear(hl[0], hl[1]),    nn.ReLU(), nn.BatchNorm1d(hl[1]),
         )
-
-        # Value stream
         self.value_stream = nn.Sequential(
-            nn.Linear(hidden_layers[1], hidden_layers[2]),
-            nn.ReLU(),
-            nn.Linear(hidden_layers[2], 1)
+            nn.Linear(hl[1], hl[2]), nn.ReLU(),
+            nn.Linear(hl[2], 1)
         )
-
-        # Advantage stream
         self.advantage_stream = nn.Sequential(
-            nn.Linear(hidden_layers[1], hidden_layers[2]),
-            nn.ReLU(),
-            nn.Linear(hidden_layers[2], action_dim)
+            nn.Linear(hl[1], hl[2]), nn.ReLU(),
+            nn.Linear(hl[2], action_dim)
         )
 
-    def forward(self, x):
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
         if x.dim() == 1:
             x = x.unsqueeze(0)
-
-        features = self.feature_layers(x)
-        value = self.value_stream(features)
-        advantage = self.advantage_stream(features)
-
-        # Dueling DQN: Q = V + (A - mean(A))
-        q_values = value + advantage - advantage.mean(dim=1, keepdim=True)
-
-        return q_values
+        feat = self.feature(x)
+        V    = self.value_stream(feat)
+        A    = self.advantage_stream(feat)
+        return V + A - A.mean(dim=1, keepdim=True)
 
 
+# ──────────────────────────────────────────────────────────────
 class PrioritizedReplayBuffer:
-    """Prioritized Experience Replay Buffer"""
+    """Prioritized Experience Replay (PER)"""
 
-    def __init__(self, capacity, alpha=0.6):
-        self.capacity = capacity
-        self.alpha = alpha
-        self.buffer = []
+    def __init__(self, capacity: int, alpha: float = 0.6):
+        self.capacity   = capacity
+        self.alpha      = alpha
+        self.buffer     = []
         self.priorities = np.zeros(capacity, dtype=np.float32)
-        self.position = 0
+        self.pos        = 0
 
     def push(self, state, action, reward, next_state, done):
-        max_priority = self.priorities.max() if self.buffer else 1.0
-
+        max_p = self.priorities.max() if self.buffer else 1.0
         if len(self.buffer) < self.capacity:
             self.buffer.append((state, action, reward, next_state, done))
         else:
-            self.buffer[self.position] = (state, action, reward, next_state, done)
+            self.buffer[self.pos] = (state, action, reward, next_state, done)
+        self.priorities[self.pos] = max_p
+        self.pos = (self.pos + 1) % self.capacity
 
-        self.priorities[self.position] = max_priority
-        self.position = (self.position + 1) % self.capacity
-
-    def sample(self, batch_size, beta=0.4):
-        if len(self.buffer) == 0:
-            return None
-
-        priorities = self.priorities[:len(self.buffer)]
-        probabilities = priorities ** self.alpha
-        probabilities /= probabilities.sum()
-
-        indices = np.random.choice(len(self.buffer), batch_size, p=probabilities, replace=False)
-
-        weights = (len(self.buffer) * probabilities[indices]) ** (-beta)
+    def sample(self, batch_size: int, beta: float = 0.4):
+        n    = len(self.buffer)
+        pris = self.priorities[:n] ** self.alpha
+        pris /= pris.sum()
+        idxs = np.random.choice(n, batch_size, p=pris, replace=False)
+        weights = (n * pris[idxs]) ** (-beta)
         weights /= weights.max()
+        batch = [self.buffer[i] for i in idxs]
+        s, a, r, ns, d = zip(*batch)
+        return (np.array(s), np.array(a), np.array(r, dtype=np.float32),
+                np.array(ns), np.array(d, dtype=np.float32), idxs, weights.astype(np.float32))
 
-        batch = [self.buffer[i] for i in indices]
-        states, actions, rewards, next_states, dones = zip(*batch)
-
-        return (np.array(states), np.array(actions), np.array(rewards),
-                np.array(next_states), np.array(dones), indices, weights)
-
-    def update_priorities(self, indices, priorities):
-        for idx, priority in zip(indices, priorities):
-            self.priorities[idx] = priority + 1e-5
+    def update_priorities(self, idxs, td_errors):
+        for i, td in zip(idxs, td_errors):
+            self.priorities[i] = float(td) + 1e-5
 
     def __len__(self):
         return len(self.buffer)
 
 
+# ──────────────────────────────────────────────────────────────
 class DQNAgent:
-    """DQN Agent with improvements"""
 
-    def __init__(self, state_dim, action_dim):
-        self.state_dim = state_dim
+    def __init__(self, state_dim: int, action_dim: int):
+        self.state_dim  = state_dim
         self.action_dim = action_dim
 
-        self.policy_net = DQNetwork(state_dim, action_dim).to(device)
-        self.target_net = DQNetwork(state_dim, action_dim).to(device)
+        self.policy_net = DuelingDQNetwork(state_dim, action_dim).to(device)
+        self.target_net = DuelingDQNetwork(state_dim, action_dim).to(device)
         self.target_net.load_state_dict(self.policy_net.state_dict())
         self.target_net.eval()
 
-        self.optimizer = optim.Adam(self.policy_net.parameters(),
-                                    lr=DRL_CONFIG['learning_rate'])
-        self.scheduler = optim.lr_scheduler.StepLR(self.optimizer, step_size=200, gamma=0.9)
+        self.optimizer  = optim.Adam(self.policy_net.parameters(),
+                                     lr=DRL_CONFIG['learning_rate'])
 
-        self.memory = PrioritizedReplayBuffer(DRL_CONFIG['memory_size'])
+        self.scheduler = optim.lr_scheduler.StepLR(
+            self.optimizer, step_size=200, gamma=0.9)
 
-        self.gamma = DRL_CONFIG['gamma']
-        self.epsilon = DRL_CONFIG['epsilon_start']
-        self.epsilon_end = DRL_CONFIG['epsilon_end']
-        self.epsilon_decay = DRL_CONFIG['epsilon_decay']
+        self.memory     = PrioritizedReplayBuffer(DRL_CONFIG['memory_size'])
+        self.gamma      = DRL_CONFIG['gamma']
+        self.epsilon    = DRL_CONFIG['epsilon_start']    # 1.0
+        self.eps_end    = DRL_CONFIG['epsilon_end']
+        self.eps_decay  = DRL_CONFIG['epsilon_decay']
         self.batch_size = DRL_CONFIG['batch_size']
-        self.tau = DRL_CONFIG['tau']
+        self.tau        = DRL_CONFIG['tau']
+        self.losses     = []
 
-        self.training_step = 0
-        self.losses = []
-
-    def select_action(self, state, valid_actions=None):
-        if valid_actions is None or len(valid_actions) == 0:
+    # ------------------------------------------------------------------
+    def select_action(self, state: np.ndarray, valid_actions: list) -> int:
+        if not valid_actions:
             return 0
-
         if np.random.random() < self.epsilon:
-            return np.random.choice(valid_actions)
-
+            return int(np.random.choice(valid_actions))
+        self.policy_net.eval()
         with torch.no_grad():
-            self.policy_net.eval()
-            state_tensor = torch.FloatTensor(state).unsqueeze(0).to(device)
-            q_values = self.policy_net(state_tensor).cpu().numpy()[0]
-            self.policy_net.train()
+            q = self.policy_net(
+                torch.FloatTensor(state).unsqueeze(0).to(device)
+            ).cpu().numpy()[0]
+        self.policy_net.train()
+        masked = np.full(self.action_dim, -1e9)
+        for a in valid_actions:
+            if a < len(q):
+                masked[a] = q[a]
+        return int(np.argmax(masked))
 
-            # Mask invalid actions
-            masked_q = np.full(self.action_dim, -1e9)
-            for a in valid_actions:
-                if a < len(q_values):
-                    masked_q[a] = q_values[a]
-
-            return int(np.argmax(masked_q))
-
-    def store_transition(self, state, action, reward, next_state, done):
-        self.memory.push(state, action, reward, next_state, done)
-
+    # ------------------------------------------------------------------
     def update(self):
         if len(self.memory) < self.batch_size:
             return None
+        s, a, r, ns, d, idxs, ws = self.memory.sample(self.batch_size)
+        S  = torch.FloatTensor(s).to(device)
+        A  = torch.LongTensor(a).to(device)
+        R  = torch.FloatTensor(r).to(device)
+        NS = torch.FloatTensor(ns).to(device)
+        D  = torch.FloatTensor(d).to(device)
+        W  = torch.FloatTensor(ws).to(device)
 
-        sample = self.memory.sample(self.batch_size)
-        if sample is None:
-            return None
-
-        states, actions, rewards, next_states, dones, indices, weights = sample
-
-        states = torch.FloatTensor(states).to(device)
-        actions = torch.LongTensor(actions).to(device)
-        rewards = torch.FloatTensor(rewards).to(device)
-        next_states = torch.FloatTensor(next_states).to(device)
-        dones = torch.FloatTensor(dones).to(device)
-        weights = torch.FloatTensor(weights).to(device)
-
-        # Current Q values
-        current_q = self.policy_net(states).gather(1, actions.unsqueeze(1))
+        cur_q = self.policy_net(S).gather(1, A.unsqueeze(1))
 
         # Double DQN target
         with torch.no_grad():
-            next_actions = self.policy_net(next_states).argmax(1, keepdim=True)
-            next_q = self.target_net(next_states).gather(1, next_actions)
-            target_q = rewards.unsqueeze(1) + self.gamma * next_q * (1 - dones.unsqueeze(1))
+            next_a  = self.policy_net(NS).argmax(1, keepdim=True)
+            next_q  = self.target_net(NS).gather(1, next_a)
+            target  = R.unsqueeze(1) + self.gamma * next_q * (1 - D.unsqueeze(1))
 
-        # Weighted loss
-        td_errors = torch.abs(current_q - target_q).detach().cpu().numpy()
-        loss = (weights.unsqueeze(1) * F.smooth_l1_loss(current_q, target_q, reduction='none')).mean()
+        td_errors = torch.abs(cur_q - target).detach().cpu().numpy().flatten()
+        loss = (W.unsqueeze(1) * F.smooth_l1_loss(cur_q, target, reduction='none')).mean()
 
         self.optimizer.zero_grad()
         loss.backward()
-        torch.nn.utils.clip_grad_norm_(self.policy_net.parameters(), 10)
+        torch.nn.utils.clip_grad_norm_(self.policy_net.parameters(), max_norm=5.0)
         self.optimizer.step()
-
-        # Update priorities
-        self.memory.update_priorities(indices, td_errors.flatten())
-
-        self.training_step += 1
+        self.memory.update_priorities(idxs, td_errors)
         self.losses.append(loss.item())
-
+        self.scheduler.step()
         return loss.item()
 
-    def soft_update_target(self):
-        for target_param, policy_param in zip(self.target_net.parameters(),
-                                              self.policy_net.parameters()):
-            target_param.data.copy_(
-                self.tau * policy_param.data + (1 - self.tau) * target_param.data
-            )
+    def soft_update(self):
+        for tp, pp in zip(self.target_net.parameters(),
+                          self.policy_net.parameters()):
+            tp.data.copy_(self.tau * pp.data + (1 - self.tau) * tp.data)
 
     def decay_epsilon(self):
-        self.epsilon = max(self.epsilon_end, self.epsilon * self.epsilon_decay)
+        self.epsilon = max(self.eps_end, self.epsilon * self.eps_decay)
 
-    def save(self, filepath):
-        torch.save({
-            'policy_net': self.policy_net.state_dict(),
-            'target_net': self.target_net.state_dict(),
-            'optimizer': self.optimizer.state_dict(),
-            'epsilon': self.epsilon,
-        }, filepath)
+    def save(self, path: str):
+        torch.save({'policy': self.policy_net.state_dict(),
+                    'target': self.target_net.state_dict(),
+                    'optim':  self.optimizer.state_dict(),
+                    'eps':    self.epsilon}, path)
 
-    def load(self, filepath):
-        checkpoint = torch.load(filepath, map_location=device)
-        self.policy_net.load_state_dict(checkpoint['policy_net'])
-        self.target_net.load_state_dict(checkpoint['target_net'])
-        self.optimizer.load_state_dict(checkpoint['optimizer'])
-        self.epsilon = checkpoint['epsilon']
+    def load(self, path: str):
+        ck = torch.load(path, map_location=device)
+        self.policy_net.load_state_dict(ck['policy'])
+        self.target_net.load_state_dict(ck['target'])
+        self.optimizer.load_state_dict(ck['optim'])
+        self.epsilon = ck['eps']
