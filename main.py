@@ -43,6 +43,7 @@ def train_drliq(num_vehicles: int, num_episodes: int = None,
             total_r += reward
 
         agent.decay_epsilon()
+        agent.update_adaptive_params(ep_rewards)
         ep_rewards.append(total_r)
         ep_successes.append(1 if info.get('success', False) else 0)
         if info.get('success', False):
@@ -58,7 +59,7 @@ def train_drliq(num_vehicles: int, num_episodes: int = None,
             print(f"  Ep {ep + 1:4d}  AvgR={avg:.2f}  PDR={sr:.2%}"
                   f"  Delay={1000 * np.mean(ep_delays[-w:] or [0]):.1f}ms"
                   f"  Hops={np.mean(ep_hops[-w:] or [0]):.1f}"
-                  f"  ε={agent.epsilon:.3f}")
+                  f"  ε={agent.epsilon:.3f}  γ={agent.gamma:.4f}")
             if sr > best_sr:
                 best_sr = sr
                 os.makedirs('models', exist_ok=True)

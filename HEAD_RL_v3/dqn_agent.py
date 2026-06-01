@@ -1,0 +1,146 @@
+"""
+dqn_agent.py — HEAD-RL v3
+اصلاحات نسبت به v2:
+  - decay_epsilon: Cosine → Exponential (همگرایی سریع‌تر)
+  - بقیه بدون تغییر
+"""
+import numpy as np
+import torch
+import torch.nn as nn
+import torch.optim as optim
+from collections import deque
+import random
+from config import DRL_CONFIG, ADAPTIVE_CONFIG
+
+
+class DQNNetwork(nn.Module):
+    def __init__(self, input_dim: int, output_dim: int):
+        super().__init__()
+        layers = []
+        prev   = input_dim
+        for h in DRL_CONFIG['hidden_layers']:
+            layers += [nn.Linear(prev, h), nn.LayerNorm(h), nn.ReLU()]
+            prev = h
+        layers.append(nn.Linear(prev, output_dim))
+        self.net = nn.Sequential(*layers)
+
+    def forward(self, x):
+        return self.net(x)
+
+
+class DQNAgent:
+
+    def __init__(self, obs_dim: int, action_dim: int):
+        self.obs_dim    = obs_dim
+        self.action_dim = action_dim
+        self.device     = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
+
+        self.policy_net = DQNNetwork(obs_dim, action_dim).to(self.device)
+        self.target_net = DQNNetwork(obs_dim, action_dim).to(self.device)
+        self.target_net.load_state_dict(self.policy_net.state_dict())
+        self.target_net.eval()
+
+        self._lr = DRL_CONFIG['learning_rate']
+        self.optimizer = optim.AdamW(
+            self.policy_net.parameters(), lr=self._lr, weight_decay=1e-4)
+
+        self.memory   = deque(maxlen=DRL_CONFIG['memory_size'])
+        self.batch_sz = DRL_CONFIG['batch_size']
+        self.tau      = DRL_CONFIG['tau']
+
+        self.epsilon   = DRL_CONFIG['epsilon_start']
+        self.eps_end   = DRL_CONFIG['epsilon_end']
+        self.eps_decay = DRL_CONFIG['epsilon_decay']   # 0.9975
+
+        self._gamma     = DRL_CONFIG['gamma']
+        self._gamma_min = DRL_CONFIG['gamma_min']
+        self._gamma_max = DRL_CONFIG['gamma_max']
+
+        self._reward_buf  = deque(maxlen=ADAPTIVE_CONFIG['window'])
+        self.update_count = 0
+
+    def select_action(self, state: np.ndarray, n_valid: int = None) -> int:
+        n_valid = n_valid or self.action_dim
+        if np.random.random() < self.epsilon:
+            return np.random.randint(0, n_valid)
+        s = torch.FloatTensor(state).unsqueeze(0).to(self.device)
+        with torch.no_grad():
+            q = self.policy_net(s).squeeze(0).cpu().numpy()
+        return int(np.argmax(q[:n_valid]))
+
+    def store(self, s, a, r, s2, done):
+        self.memory.append((s, a, r, s2, done))
+        self._reward_buf.append(r)
+
+    def train_step(self) -> float:
+        if len(self.memory) < self.batch_sz:
+            return 0.0
+
+        batch = random.sample(self.memory, self.batch_sz)
+        s, a, r, s2, d = zip(*batch)
+
+        S  = torch.FloatTensor(np.array(s)).to(self.device)
+        A  = torch.LongTensor(a).unsqueeze(1).to(self.device)
+        R  = torch.FloatTensor(r).to(self.device)
+        S2 = torch.FloatTensor(np.array(s2)).to(self.device)
+        D  = torch.FloatTensor(d).to(self.device)
+
+        q_curr = self.policy_net(S).gather(1, A).squeeze(1)
+        with torch.no_grad():
+            a2   = self.policy_net(S2).argmax(1, keepdim=True)
+            q_nx = self.target_net(S2).gather(1, a2).squeeze(1)
+            q_tg = R + self._gamma * q_nx * (1.0 - D)
+
+        loss = nn.SmoothL1Loss()(q_curr, q_tg)
+        self.optimizer.zero_grad()
+        loss.backward()
+        nn.utils.clip_grad_norm_(self.policy_net.parameters(), 1.0)
+        self.optimizer.step()
+
+        self.update_count += 1
+        if self.update_count % DRL_CONFIG['target_update_freq'] == 0:
+            for p, tp in zip(self.policy_net.parameters(),
+                             self.target_net.parameters()):
+                tp.data.copy_(self.tau * p.data + (1 - self.tau) * tp.data)
+
+        return float(loss.item())
+
+    # ← v3: Exponential decay (ساده، مطمئن، سریع‌تر از Cosine)
+    def decay_epsilon(self, episode: int = None, max_ep: int = None):
+        self.epsilon = max(self.eps_end, self.epsilon * self.eps_decay)
+
+    def update_adaptive_params(self):
+        if len(self._reward_buf) < ADAPTIVE_CONFIG['window']:
+            return
+        var = float(np.var(list(self._reward_buf)))
+        g_step  = ADAPTIVE_CONFIG['gamma_step']
+        lr_step = ADAPTIVE_CONFIG['lr_step']
+        if var > ADAPTIVE_CONFIG['var_high_thresh']:
+            self._gamma = max(self._gamma_min, self._gamma - g_step)
+            self._lr    = max(1e-5, self._lr - lr_step)
+        elif var < ADAPTIVE_CONFIG['var_low_thresh']:
+            self._gamma = min(self._gamma_max, self._gamma + g_step)
+            self._lr    = min(5e-4, self._lr + lr_step)
+        for pg in self.optimizer.param_groups:
+            pg['lr'] = self._lr
+
+    @property
+    def gamma(self):
+        return self._gamma
+
+    def save(self, path: str):
+        torch.save({
+            'policy':  self.policy_net.state_dict(),
+            'target':  self.target_net.state_dict(),
+            'optim':   self.optimizer.state_dict(),
+            'epsilon': self.epsilon,
+            'gamma':   self._gamma,
+        }, path)
+
+    def load(self, path: str):
+        ck = torch.load(path, map_location=self.device)
+        self.policy_net.load_state_dict(ck['policy'])
+        self.target_net.load_state_dict(ck['target'])
+        self.optimizer.load_state_dict(ck['optim'])
+        self.epsilon = ck.get('epsilon', self.eps_end)
+        self._gamma  = ck.get('gamma',   self._gamma)

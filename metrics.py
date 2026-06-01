@@ -3,6 +3,7 @@ metrics.py - محاسبه معیارهای شبکه مطابق فرمول‌ها
 ترکیب فرمول‌های دقیق نسخه فولدر با کلاس‌بندی نسخه روت
 """
 import numpy as np
+from fuzzy_module import compute_lqs
 from scipy.special import erfc
 from config import COMM_CONFIG, VEHICLE_CONFIG, QOS_TARGETS
 
@@ -27,6 +28,7 @@ class MetricsCalculator:
         self.pkt_size = COMM_CONFIG['packet_size']
         self.R_comm = VEHICLE_CONFIG['communication_radius']
         self.v_max = VEHICLE_CONFIG['max_speed']
+        self._R_max = self.B * np.log2(1.0 + 1e8)
 
     # ------------------------------------------------------------------
     # فرمول (10-11): مدل تلفات مسیر چند‌جزئی
@@ -124,6 +126,7 @@ class MetricsCalculator:
         L = self.calculate_network_load(vi, vj)
         R = self.calculate_transmission_rate(vi, vj)
         Pe = self.calculate_error_rate(vi, vj)
-        R_max = self.B * np.log2(1.0 + 1e8)  # حداکثر نرخ نظری
+        R_max = self.B * np.log2(1.0 + 1e8)
         R_norm = float(np.clip(R / R_max, 0.0, 1.0))
-        return np.array([P, L, R_norm, Pe], dtype=np.float32)
+        lqs = compute_lqs(P, L, R_norm, Pe)
+        return np.array([P, L, R_norm, Pe, lqs], dtype=np.float32)

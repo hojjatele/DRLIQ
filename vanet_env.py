@@ -10,6 +10,7 @@ import numpy as np
 from config import SIMULATION_AREA, VEHICLE_CONFIG, DRL_CONFIG, QOS_TARGETS, TRAINING_CONFIG
 from vehicle import Vehicle
 from metrics import MetricsCalculator
+from fuzzy_module import compute_lqs
 
 
 def _dist(p1, p2) -> float:
@@ -36,6 +37,7 @@ class VANETEnvironment:
         self.max_steps        = TRAINING_CONFIG['max_steps_per_episode']
         self.total_delay      = 0.0
         self.total_hops       = 0
+        self._prev_dist_to_dst = 0.0
 
     # ==================================================================
     def reset(self) -> np.ndarray:
@@ -72,6 +74,7 @@ class VANETEnvironment:
         self.step_count    = 0
         self.total_delay   = 0.0
         self.total_hops    = 0
+        self._prev_dist_to_dst = _dist(self.source.position, self.destination.position)
 
         return self._get_state()
 
@@ -113,12 +116,12 @@ class VANETEnvironment:
         next_hop = self.current_neighbors[action]
 
         # محاسبه متریک‌های لینک انتخاب‌شده
-        P  = self.metrics_calc.calculate_interruption_probability(self.current_node, next_hop)
-        L  = self.metrics_calc.calculate_network_load(self.current_node, next_hop)
-        R  = self.metrics_calc.calculate_transmission_rate(self.current_node, next_hop)
+        P = self.metrics_calc.calculate_interruption_probability(self.current_node, next_hop)
+        L = self.metrics_calc.calculate_network_load(self.current_node, next_hop)
+        R = self.metrics_calc.calculate_transmission_rate(self.current_node, next_hop)
         Pe = self.metrics_calc.calculate_error_rate(self.current_node, next_hop)
-        R_max  = self.metrics_calc.B * np.log2(1.0 + 1e8)
-        R_norm = float(np.clip(R / R_max, 0.0, 1.0))
+        R_norm = float(np.clip(R / self.metrics_calc._R_max, 0.0, 1.0))
+        lqs = compute_lqs(P, L, R_norm, Pe)
 
         hop_delay = self.metrics_calc.calculate_delay(self.current_node, next_hop)
         self.total_delay += hop_delay
@@ -142,9 +145,10 @@ class VANETEnvironment:
         qos = w1*(1.0-P) + w2*(1.0-L) + w3*R_norm + w4*(1.0-Pe)
 
         # پیشرفت جغرافیایی
-        old_dist = _dist(self.source.position,    self.destination.position)
+        old_dist = self._prev_dist_to_dst
         new_dist = _dist(self.current_node.position, self.destination.position)
         progress = (old_dist - new_dist) / max(old_dist, 1.0)
+        self._prev_dist_to_dst = new_dist
 
         if self.current_node.id == self.destination.id:
             # پاداش تحویل + کاهش بر اساس تعداد هاپ
@@ -156,7 +160,7 @@ class VANETEnvironment:
         if self.destination in self.current_node.neighbors:
             reward = 5.0 + qos
         else:
-            reward = 2.0 * progress + qos - 0.2   # جریمه گام
+            reward = 2.0 * progress * (1.0 + lqs) + qos - 0.2   # جریمه گام
         # ============================================================================
 
         # به‌روزرسانی موقعیت‌ها

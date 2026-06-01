@@ -12,7 +12,7 @@ import torch.optim as optim
 import torch.nn.functional as F
 from collections import deque
 import random
-from config import DRL_CONFIG
+from config import DRL_CONFIG, ADAPTIVE_CONFIG
 
 device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
@@ -119,6 +119,12 @@ class DQNAgent:
         self.batch_size = DRL_CONFIG['batch_size']
         self.tau        = DRL_CONFIG['tau']
         self.losses     = []
+        self._gamma_min = DRL_CONFIG['gamma_min']  # 0.90
+        self._gamma_max = DRL_CONFIG['gamma_max']  # 0.995
+        self._gamma_step = ADAPTIVE_CONFIG['gamma_step']
+        self._adapt_win = ADAPTIVE_CONFIG['window']
+        self._var_hi = ADAPTIVE_CONFIG['var_high_thresh']
+        self._var_lo = ADAPTIVE_CONFIG['var_low_thresh']
 
     # ------------------------------------------------------------------
     def select_action(self, state: np.ndarray, valid_actions: list) -> int:
@@ -190,3 +196,19 @@ class DQNAgent:
         self.target_net.load_state_dict(ck['target'])
         self.optimizer.load_state_dict(ck['optim'])
         self.epsilon = ck['eps']
+
+
+    def update_adaptive_params(self, recent_rewards: list):
+        """
+        تنظیم خودکار gamma بر اساس پایداری محیط
+        واریانس بالا = محیط ناپایدار → gamma کاهش (کوتاه‌مدت)
+        واریانس پایین = محیط پایدار  → gamma افزایش (بلندمدت)
+        """
+        if len(recent_rewards) < self._adapt_win:
+            return
+        variance = float(np.var(recent_rewards[-self._adapt_win:]))
+
+        if variance > self._var_hi:
+            self.gamma = max(self._gamma_min, self.gamma - self._gamma_step)
+        elif variance < self._var_lo:
+            self.gamma = min(self._gamma_max, self.gamma + self._gamma_step)
