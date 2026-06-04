@@ -121,8 +121,16 @@ class VANETEnvironment:
         return vs
 
     def _update_all_neighbors(self):
-        for v in self.vehicles:
-            v.neighbors = [u for u in self.vehicles if v.is_in_range(u)]
+        # برداری‌سازیِ numpy برای محاسبه‌ی سریعِ همسایگی (به‌جای حلقه‌ی O(n²) پایتون)
+        pos = np.array([v.position for v in self.vehicles], dtype=np.float64)
+        diff = pos[:, None, :] - pos[None, :, :]
+        d2 = np.einsum('ijk,ijk->ij', diff, diff)
+        R = VEHICLE_CONFIG['communication_radius']
+        adj = d2 <= (R * R)
+        np.fill_diagonal(adj, False)
+        for i, v in enumerate(self.vehicles):
+            idx = np.nonzero(adj[i])[0]
+            v.neighbors = [self.vehicles[j] for j in idx]
 
     def link_metrics(self, nbr):
         """معیارهای منجمدِ لینک فعلی → گره‌ی همسایه (برای baselineها)."""
