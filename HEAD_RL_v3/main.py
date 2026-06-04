@@ -28,10 +28,10 @@ import plots
 
 QUICK = '--quick' in sys.argv
 NV_MAIN   = 80
-EP_MAIN   = 1200 if QUICK else 5000
-EP_ABL    = 800  if QUICK else 3000
-EP_SCALE  = 800  if QUICK else 2500
-N_EVAL    = 150  if QUICK else 500
+EP_MAIN   = 1000 if QUICK else 5000
+EP_ABL    = 600  if QUICK else 1800
+EP_SCALE  = 600  if QUICK else 1500
+N_EVAL    = 120  if QUICK else 350
 SEED_EVAL = 90_000
 RESULTS_DIR = os.path.join(os.path.dirname(__file__), 'results')
 os.makedirs(RESULTS_DIR, exist_ok=True)

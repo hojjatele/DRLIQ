@@ -4,3 +4,6 @@ figures/
 models/
 _probe.py
 _sweep.py
+
+# run artifacts
+results/run_full.log
