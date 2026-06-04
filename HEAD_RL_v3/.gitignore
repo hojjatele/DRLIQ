@@ -1,11 +1,11 @@
 __pycache__/
 *.pyc
 models/
-_probe.py
-_sweep.py
+
+# temporary experiment scripts/logs (prefixed with underscore)
+_*.py
+_*.log
 
 # run artifacts (figures/ ARE committed — needed for the thesis)
 results/run_full.log
 results/run_quick.log
-_t*.py
-_t*.log
