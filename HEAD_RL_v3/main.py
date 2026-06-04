@@ -41,6 +41,42 @@ def banner(t):
     print("\n" + "=" * 66 + f"\n  {t}\n" + "=" * 66)
 
 
+def capture_route(env, policy_fn, seed, agent=None):
+    """یک سناریو را اجرا و دنباله‌ی موقعیت‌های مسیر را ثبت می‌کند."""
+    eps_bak = None
+    if agent is not None:
+        eps_bak = agent.epsilon; agent.epsilon = 0.0
+    state = env.reset(seed=seed)
+    route = [tuple(env.current_node.position)]
+    done = False
+    while not done and len(env.current_neighbors) > 0:
+        a = policy_fn(env, state)
+        prev = env.current_node
+        state, _, done, info = env.step(a)
+        if env.current_node is not prev:
+            route.append(tuple(env.current_node.position))
+    if agent is not None:
+        agent.epsilon = eps_bak
+    return route, info.get('success', False)
+
+
+def topology_snapshot(env_h, agent_h, seed=90_000):
+    """نمودار توپولوژی + مسیر HEAD-RL و GPSR روی یک سناریوی یکسان."""
+    from baselines import make_rl_policy, gpsr_policy
+    route_h, _ = capture_route(env_h, make_rl_policy(agent_h), seed, agent_h)
+    route_g, _ = capture_route(env_h, gpsr_policy, seed)
+    env_h.reset(seed=seed)
+    positions = [tuple(v.position) for v in env_h.vehicles]
+    edges = []
+    for v in env_h.vehicles:
+        for u in v.neighbors:
+            if u.id > v.id:
+                edges.append((tuple(v.position), tuple(u.position)))
+    plots.plot_topology(positions, edges,
+                        tuple(env_h.source.position), tuple(env_h.destination.position),
+                        route_h=route_h, route_g=route_g)
+
+
 def main():
     t0 = time.time()
     np.random.seed(2024)
@@ -104,6 +140,7 @@ def main():
     plots.plot_ablation(ab)
     plots.plot_heatmap(counts, sc)
     plots.plot_improvement(results)
+    topology_snapshot(env_h, agent_h)
 
     # ── ذخیره‌ی خلاصه‌ی عددی ─────────────────────────────────────────
     summary = {a: {k: float(v) for k, v in r.items()

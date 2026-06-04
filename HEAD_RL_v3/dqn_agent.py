@@ -18,17 +18,36 @@ from config import DRL_CONFIG, ADAPTIVE_CONFIG
 
 
 class DQNNetwork(nn.Module):
+    """
+    معماریِ امتیازدهِ مشترکِ هر-همسایه (Shared per-neighbor scorer).
+
+    به‌جای یک MLP روی بردار تختِ (max_neighbors × state_dim)، یک شبکه‌ی کوچکِ
+    *مشترک* روی ویژگی‌های هر همسایه اعمال و یک امتیاز (Q) تولید می‌کند. این
+    معماری permutation-equivariant است و دقیقاً ساختار مسئله (انتخاب از میان
+    همسایه‌ها بر اساس کیفیتشان) را منعکس می‌کند؛ بنابراین بسیار نمونه-کارآمدتر
+    یاد می‌گیرد و به سیاست بهینه نزدیک می‌شود.
+
+    اسلات‌های خالی (ویژگیِ کاملاً صفر) با ماسکِ -inf حذف می‌شوند.
+    """
     def __init__(self, input_dim: int, output_dim: int):
         super().__init__()
-        layers, prev = [], input_dim
-        for h in DRL_CONFIG['hidden_layers']:
-            layers += [nn.Linear(prev, h), nn.LayerNorm(h), nn.ReLU()]
-            prev = h
-        layers.append(nn.Linear(prev, output_dim))
-        self.net = nn.Sequential(*layers)
+        self.n_slots = output_dim
+        self.fdim = input_dim // output_dim
+        h1, h2 = 128, 128
+        self.scorer = nn.Sequential(
+            nn.Linear(self.fdim, h1), nn.LayerNorm(h1), nn.ReLU(),
+            nn.Linear(h1, h2), nn.LayerNorm(h2), nn.ReLU(),
+            nn.Linear(h2, h2 // 2), nn.LayerNorm(h2 // 2), nn.ReLU(),
+            nn.Linear(h2 // 2, 1),
+        )
 
     def forward(self, x):
-        return self.net(x)
+        b = x.shape[0]
+        f = x.view(b, self.n_slots, self.fdim)
+        q = self.scorer(f).squeeze(-1)            # (b, n_slots)
+        pad = (f.abs().sum(dim=-1) == 0)          # اسلات‌های خالی
+        q = q.masked_fill(pad, -1e9)
+        return q
 
 
 class DQNAgent:

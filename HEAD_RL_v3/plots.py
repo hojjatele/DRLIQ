@@ -156,7 +156,7 @@ def plot_metric_bars(results):
 # ════════════════════════════════════════════════════════════════════
 def plot_scalability(counts, sc, title='Scalability Analysis'):
     panels = [('pdr', 'PDR (%)', 100), ('delay', 'Avg Delay (ms)', 1),
-              ('hops', 'Avg Hop Count', 1), ('overhead', 'Routing Load', 1)]
+              ('throughput', 'Throughput (Mbps)', 1), ('overhead', 'Routing Load', 1)]
     fig, ax = plt.subplots(2, 2, figsize=(14, 10))
     fig.suptitle(title, fontsize=15, fontweight='bold')
     for axi, (key, ylabel, scale) in zip(ax.flat, panels):
@@ -291,6 +291,36 @@ def plot_heatmap(counts, sc, key='pdr', title='PDR Heatmap (%)'):
     fig.colorbar(im, ax=axx, shrink=0.85)
     fig.tight_layout()
     return _save(fig, 'fig09_heatmap_pdr.png')
+
+
+# ════════════════════════════════════════════════════════════════════
+# ۱۱) تصویرسازیِ توپولوژی شبکه و مسیرِ انتخابی
+# ════════════════════════════════════════════════════════════════════
+def plot_topology(positions, edges, src, dst, route_h=None, route_g=None,
+                  title='Network Topology & Selected Route'):
+    fig, axx = plt.subplots(figsize=(9, 9))
+    # یال‌های همسایگی
+    for (x1, y1), (x2, y2) in edges:
+        axx.plot([x1, x2], [y1, y2], color='#dfe6e9', lw=0.5, zorder=1)
+    px = [p[0] for p in positions]; py = [p[1] for p in positions]
+    axx.scatter(px, py, s=28, color='#74b9ff', edgecolor='white', zorder=2, label='Vehicles')
+    if route_g:
+        gx = [p[0] for p in route_g]; gy = [p[1] for p in route_g]
+        axx.plot(gx, gy, color=_c('GPSR'), lw=2.4, ls='--', marker='s', ms=6,
+                 zorder=3, label='GPSR route')
+    if route_h:
+        hx = [p[0] for p in route_h]; hy = [p[1] for p in route_h]
+        axx.plot(hx, hy, color=_c('HEAD-RL'), lw=3.0, marker='o', ms=7,
+                 zorder=4, label='HEAD-RL route')
+    axx.scatter([src[0]], [src[1]], s=240, marker='*', color='#00b894',
+                edgecolor='black', zorder=5, label='Source')
+    axx.scatter([dst[0]], [dst[1]], s=240, marker='X', color='#d63031',
+                edgecolor='black', zorder=5, label='Destination')
+    axx.set(xlabel='X (m)', ylabel='Y (m)', title=title)
+    axx.legend(loc='upper right', fontsize=9)
+    axx.set_aspect('equal', adjustable='box')
+    fig.tight_layout()
+    return _save(fig, 'fig11_topology_route.png')
 
 
 # ════════════════════════════════════════════════════════════════════
