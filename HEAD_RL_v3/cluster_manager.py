@@ -13,33 +13,37 @@ class ClusterManager:
         self._member_to_ch = {}
 
     def update(self, vehicles):
-        """هر بار که محیط تغییر کرد فراخوانی شود."""
+        """هر بار که محیط تغییر کرد فراخوانی شود (برداری‌شده با numpy)."""
         self._ch_ids.clear()
         self._clusters.clear()
         self._member_to_ch.clear()
 
-        assigned = set()
-        # مرتب از پرهمسایه به کم‌همسایه
-        sorted_v = sorted(vehicles, key=lambda v: len(v.neighbors), reverse=True)
+        n = len(vehicles)
+        if n == 0:
+            return
+        ids   = [v.id for v in vehicles]
+        pos   = np.array([v.position for v in vehicles], dtype=np.float64)
+        ncnt  = np.array([len(v.neighbors) for v in vehicles])
+        # ماتریس فاصله‌ی جفتیِ مربع (یک‌بار، برداری)
+        diff  = pos[:, None, :] - pos[None, :, :]
+        d2    = np.einsum('ijk,ijk->ij', diff, diff)
+        R2    = self.cluster_radius ** 2
 
-        for v in sorted_v:
-            if v.id in assigned:
+        assigned = np.zeros(n, dtype=bool)
+        order = np.argsort(-ncnt)   # پرهمسایه‌ترین ابتدا
+        for oi in order:
+            if assigned[oi]:
                 continue
-            # v به عنوان CH
-            self._ch_ids.add(v.id)
-            members = [v.id]
-            assigned.add(v.id)
-            for u in vehicles:
-                if u.id in assigned:
-                    continue
-                dx = v.position[0] - u.position[0]
-                dy = v.position[1] - u.position[1]
-                if (dx*dx + dy*dy) <= self.cluster_radius**2:
-                    members.append(u.id)
-                    assigned.add(u.id)
-                    self._member_to_ch[u.id] = v.id
-            self._clusters[v.id] = members
-            self._member_to_ch[v.id] = v.id
+            ch_id = ids[oi]
+            self._ch_ids.add(ch_id)
+            within = (d2[oi] <= R2) & (~assigned)
+            within[oi] = True
+            members = []
+            for j in np.nonzero(within)[0]:
+                assigned[j] = True
+                self._member_to_ch[ids[j]] = ch_id
+                members.append(ids[j])
+            self._clusters[ch_id] = members
 
     def is_cluster_head(self, vid: int) -> bool:
         return vid in self._ch_ids
