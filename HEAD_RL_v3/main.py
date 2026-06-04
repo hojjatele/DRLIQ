@@ -114,7 +114,8 @@ def main():
     sc = {a: {} for a in ['HEAD-RL', 'GPSR', 'GreedyQoS', 'Random']}
     for n in counts:
         print(f"  • {n} vehicles ...", flush=True)
-        a_sc, e_sc, _ = train_agent('HEAD-RL', n, EP_SCALE, verbose=False)
+        a_sc, e_sc, _ = train_agent('HEAD-RL', n, EP_SCALE, verbose=False,
+                                     eval_every=EP_SCALE + 1)
         sc['HEAD-RL'][n]   = evaluate_policy(e_sc, make_rl_policy(a_sc), N_EVAL//2, SEED_EVAL, a_sc)
         sc['GPSR'][n]      = evaluate_policy(e_sc, gpsr_policy,      N_EVAL//2, SEED_EVAL)
         sc['GreedyQoS'][n] = evaluate_policy(e_sc, greedy_qos_policy,N_EVAL//2, SEED_EVAL)
@@ -125,7 +126,8 @@ def main():
     ab = {}
     for prof in ['HEAD-RL', '-Fuzzy', '-Cluster', '-Shaping', 'DRLIQ']:
         print(f"  • profile {prof} ...", flush=True)
-        a_ab, e_ab, _ = train_agent(prof, NV_MAIN, EP_ABL, verbose=False)
+        a_ab, e_ab, _ = train_agent(prof, NV_MAIN, EP_ABL, verbose=False,
+                                     eval_every=EP_ABL + 1)
         ab[prof] = evaluate_policy(e_ab, make_rl_policy(a_ab), N_EVAL//2, SEED_EVAL, a_ab)
 
     # ── ۶) تولید نمودارها ────────────────────────────────────────────
