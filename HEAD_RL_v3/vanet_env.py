@@ -18,7 +18,7 @@ vanet_env.py — HEAD-RL (بازطراحی‌شده)
 import numpy as np
 from config import (SIMULATION_AREA, VEHICLE_CONFIG, DRL_CONFIG, TRAINING_CONFIG,
                     CLUSTER_CONFIG, FUZZY_CONFIG, REWARD_CONFIG, LINK_CONFIG,
-                    FEATURE_FLAGS)
+                    FEATURE_FLAGS, TOPOLOGY)
 from vehicle import Vehicle
 from metrics import MetricsCalculator
 from cluster_manager import ClusterManager
@@ -68,16 +68,7 @@ class VANETEnvironment:
         if seed is not None:
             np.random.seed(seed)
         self.metrics_calc.reset_cache()
-        self.vehicles = []
-        g  = int(np.ceil(np.sqrt(self.num_vehicles)))
-        cw = SIMULATION_AREA['width']  / g
-        ch = SIMULATION_AREA['height'] / g
-        for i in range(self.num_vehicles):
-            row, col = i // g, i % g
-            px = col * cw + np.random.uniform(0, cw * 0.8)
-            py = row * ch + np.random.uniform(0, ch * 0.8)
-            self.vehicles.append(Vehicle(i, position=[px, py]))
-
+        self.vehicles = self._spawn_vehicles()
         self._update_all_neighbors()
         self.cluster_mgr.update(self.vehicles)
 
@@ -104,6 +95,30 @@ class VANETEnvironment:
         self._qos_sum = 0.0
         self._qos_n = 0
         return self._get_state()
+
+    def _spawn_vehicles(self):
+        """ساخت خودروها بر اساس توپولوژیِ پیکربندی‌شده."""
+        W, H = SIMULATION_AREA['width'], SIMULATION_AREA['height']
+        vs = []
+        if TOPOLOGY['mode'] == 'clustered':
+            # خوشه‌های تصادفی با حفره بینشان (واقع‌گرایانه برای VANET شهری)
+            nc = TOPOLOGY['num_clusters']; sp = TOPOLOGY['spread']
+            centers = [(np.random.uniform(150, W - 150),
+                        np.random.uniform(150, H - 150)) for _ in range(nc)]
+            for i in range(self.num_vehicles):
+                cx, cy = centers[i % nc]
+                px = float(np.clip(cx + np.random.normal(0, sp), 0, W))
+                py = float(np.clip(cy + np.random.normal(0, sp), 0, H))
+                vs.append(Vehicle(i, position=[px, py]))
+        else:
+            g  = int(np.ceil(np.sqrt(self.num_vehicles)))
+            cw, ch = W / g, H / g
+            for i in range(self.num_vehicles):
+                row, col = i // g, i % g
+                px = col * cw + np.random.uniform(0, cw * 0.8)
+                py = row * ch + np.random.uniform(0, ch * 0.8)
+                vs.append(Vehicle(i, position=[px, py]))
+        return vs
 
     def _update_all_neighbors(self):
         for v in self.vehicles:
