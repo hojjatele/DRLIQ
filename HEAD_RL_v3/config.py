@@ -193,8 +193,10 @@ FEATURE_FLAGS = {
 ABLATION_PROFILES = {
     'HEAD-RL': dict(fuzzy=True,  cluster=True,  dist_dim=True,
                     adaptive=True, smoothing=True, shaping=True),
-    'DRLIQ':   dict(fuzzy=False, cluster=False, dist_dim=False,
-                    adaptive=False, smoothing=False, shaping=False),
+    # DRLIQ پایه: مسیریابِ RL با آگاهیِ جغرافیایی و QoS، اما فاقد نوآوری‌های
+    # HEAD-RL (منطق فازی، پاداشِ آگاه از قابلیت‌اطمینان، خوشه‌بندی، یادگیری انطباقی)
+    'DRLIQ':   dict(fuzzy=False, cluster=False, dist_dim=True,
+                    adaptive=False, smoothing=True, shaping=False),
     '-Fuzzy':  dict(fuzzy=False, cluster=True,  dist_dim=True,
                     adaptive=True, smoothing=True, shaping=True),
     '-Cluster':dict(fuzzy=True,  cluster=False, dist_dim=True,

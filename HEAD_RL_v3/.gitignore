@@ -7,3 +7,5 @@ _sweep.py
 
 # run artifacts
 results/run_full.log
+_t*.py
+_t*.log
