@@ -1,291 +1,157 @@
 """
-main.py — HEAD-RL v3
+main.py — HEAD-RL : خط لوله‌ی کامل آزمایش‌ها و تولید نمودارهای پایان‌نامه
+=========================================================================
+این اسکریپت به‌ترتیب انجام می‌دهد:
+  1. آموزش الگوریتم پیشنهادی HEAD-RL  و ثبت منحنی‌های همگرایی
+  2. آموزش الگوریتم پایه DRLIQ برای مقایسه‌ی همگرایی
+  3. ارزیابیِ عادلانه‌ی همه‌ی الگوریتم‌ها روی سناریوهای یکسان (seed ثابت)
+  4. آزمایش مقیاس‌پذیری بر حسب تعداد خودرو
+  5. مطالعه‌ی Ablation (سهم هر مؤلفه‌ی نوآورانه)
+  6. تولید ۱۰+ نمودار حرفه‌ای در پوشه‌ی figures/
+
+اجرا:
+    python main.py            # اجرای کامل
+    python main.py --quick    # اجرای سریع برای تست
 """
+import os, sys, json, time, warnings
 import numpy as np
-import matplotlib.pyplot as plt
-import os, time, warnings
 warnings.filterwarnings('ignore')
 
-from config import TRAINING_CONFIG, SCALABILITY_CONFIG, DRL_CONFIG, VEHICLE_CONFIG
+from config import (TRAINING_CONFIG, SCALABILITY_CONFIG, ABLATION_PROFILES,
+                    DRL_CONFIG, ALGO_NAME)
+from train import train_agent
 from vanet_env import VANETEnvironment
-from dqn_agent  import DQNAgent
+from dqn_agent import DQNAgent
+from baselines import (evaluate_policy, gpsr_policy, greedy_qos_policy,
+                       random_policy, make_rl_policy)
+import plots
+
+QUICK = '--quick' in sys.argv
+NV_MAIN   = 80
+EP_MAIN   = 1000 if QUICK else 5000
+EP_ABL    = 600  if QUICK else 1800
+EP_SCALE  = 600  if QUICK else 1500
+N_EVAL    = 120  if QUICK else 350
+SEED_EVAL = 90_000
+RESULTS_DIR = os.path.join(os.path.dirname(__file__), 'results')
+os.makedirs(RESULTS_DIR, exist_ok=True)
 
 
-# ═══ الگوریتم‌های مقایسه ═══════════════════════════════════════
-def gpsr_routing(env):
-    delivered = 0; delays = []; hops = []
-    for _ in range(TRAINING_CONFIG['eval_episodes']):
-        env.reset()
-        cur = env.current_node; dst = env.destination
-        h = 0; d = 0.0; done = False
-        while not done and h < 20:
-            nbrs = [n for n in cur.neighbors if n.id not in env.visited_nodes]
-            if not nbrs: break
-            best = min(nbrs, key=lambda n: np.linalg.norm(
-                np.array(n.position) - np.array(dst.position)))
-            env.visited_nodes.add(best.id)
-            d += env.metrics_calc.calculate_delay(cur, best)
-            h += 1
-            if best.id == dst.id: delivered += 1; done = True
-            cur = best
-        if h > 0: delays.append(d); hops.append(h)
-    return delivered / TRAINING_CONFIG['eval_episodes'], np.mean(delays)*1000 if delays else 0, np.mean(hops) if hops else 0
+def banner(t):
+    print("\n" + "=" * 66 + f"\n  {t}\n" + "=" * 66)
 
 
-def greedy_qos_routing(env):
-    delivered = 0; delays = []; hops = []
-    for _ in range(TRAINING_CONFIG['eval_episodes']):
-        env.reset()
-        cur = env.current_node; dst = env.destination
-        h = 0; d = 0.0; done = False
-        while not done and h < 20:
-            nbrs = [n for n in cur.neighbors if n.id not in env.visited_nodes]
-            if not nbrs: break
-            best = None; best_r = -1e9
-            for n in nbrs:
-                P  = env.metrics_calc.calculate_interruption_probability(cur, n)
-                L  = env.metrics_calc.calculate_network_load(cur, n)
-                R  = env.metrics_calc.calculate_transmission_rate(cur, n)
-                Pe = env.metrics_calc.calculate_error_rate(cur, n)
-                sc = 0.3*(1-P)+0.3*(1-L)+0.2*(R/env.metrics_calc._R_max)+0.2*(1-Pe)
-                if sc > best_r: best_r = sc; best = n
-            env.visited_nodes.add(best.id)
-            d += env.metrics_calc.calculate_delay(cur, best)
-            h += 1
-            if best.id == dst.id: delivered += 1; done = True
-            cur = best
-        if h > 0: delays.append(d); hops.append(h)
-    return delivered / TRAINING_CONFIG['eval_episodes'], np.mean(delays)*1000 if delays else 0, np.mean(hops) if hops else 0
+def capture_route(env, policy_fn, seed, agent=None):
+    """یک سناریو را اجرا و دنباله‌ی موقعیت‌های مسیر را ثبت می‌کند."""
+    eps_bak = None
+    if agent is not None:
+        eps_bak = agent.epsilon; agent.epsilon = 0.0
+    state = env.reset(seed=seed)
+    route = [tuple(env.current_node.position)]
+    done = False
+    while not done and len(env.current_neighbors) > 0:
+        a = policy_fn(env, state)
+        prev = env.current_node
+        state, _, done, info = env.step(a)
+        if env.current_node is not prev:
+            route.append(tuple(env.current_node.position))
+    if agent is not None:
+        agent.epsilon = eps_bak
+    return route, info.get('success', False)
 
 
-def random_routing(env):
-    delivered = 0; delays = []; hops = []
-    for _ in range(TRAINING_CONFIG['eval_episodes']):
-        env.reset()
-        cur = env.current_node; dst = env.destination
-        h = 0; d = 0.0; done = False
-        while not done and h < 20:
-            nbrs = [n for n in cur.neighbors if n.id not in env.visited_nodes]
-            if not nbrs: break
-            best = np.random.choice(nbrs)
-            env.visited_nodes.add(best.id)
-            d += env.metrics_calc.calculate_delay(cur, best)
-            h += 1
-            if best.id == dst.id: delivered += 1; done = True
-            cur = best
-        if h > 0: delays.append(d); hops.append(h)
-    return delivered / TRAINING_CONFIG['eval_episodes'], np.mean(delays)*1000 if delays else 0, np.mean(hops) if hops else 0
+def topology_snapshot(env_h, agent_h, seed=90_000):
+    """نمودار توپولوژی + مسیر HEAD-RL و GPSR روی یک سناریوی یکسان."""
+    from baselines import make_rl_policy, gpsr_policy
+    route_h, _ = capture_route(env_h, make_rl_policy(agent_h), seed, agent_h)
+    route_g, _ = capture_route(env_h, gpsr_policy, seed)
+    env_h.reset(seed=seed)
+    positions = [tuple(v.position) for v in env_h.vehicles]
+    edges = []
+    for v in env_h.vehicles:
+        for u in v.neighbors:
+            if u.id > v.id:
+                edges.append((tuple(v.position), tuple(u.position)))
+    plots.plot_topology(positions, edges,
+                        tuple(env_h.source.position), tuple(env_h.destination.position),
+                        route_h=route_h, route_g=route_g)
 
 
-# ═══ ارزیابی HEAD-RL ═══════════════════════════════════════════
-def evaluate_agent(agent, env, n_eval: int = None):
-    n_eval = n_eval or TRAINING_CONFIG['eval_episodes']
-    eps_bak = agent.epsilon; agent.epsilon = 0.0
-    delivered = 0; delays = []; hops = []
-    for _ in range(n_eval):
-        state = env.reset(); done = False
-        while not done:
-            n_v   = max(len(env.current_neighbors), 1)
-            act   = agent.select_action(state, n_v)
-            state, _, done, info = env.step(act)
-        if info['success']:
-            delivered += 1
-            delays.append(info['delay']); hops.append(info['hops'])
-    agent.epsilon = eps_bak
-    return (delivered / n_eval,
-            np.mean(delays)*1000 if delays else 0.0,
-            np.mean(hops) if hops else 0.0)
-
-
-# ═══ آموزش اصلی HEAD-RL v3 ════════════════════════════════════
-def train_headrl(num_vehicles: int = 30, verbose: bool = True):
-    env   = VANETEnvironment(num_vehicles=num_vehicles)
-    agent = DQNAgent(env.observation_dim, env.action_dim)
-
-    num_ep = TRAINING_CONFIG['num_episodes']
-    ep_rw  = []; pdr_hist = []
-    start  = time.time()
-
-    for ep in range(1, num_ep + 1):
-        state = env.reset(); ep_reward = 0.0; done = False
-        while not done:
-            n_v = max(len(env.current_neighbors), 1)
-            act = agent.select_action(state, n_v)
-            ns, r, done, _ = env.step(act)
-            agent.store(state, act, r, ns, float(done))
-            agent.train_step()
-            state = ns; ep_reward += r
-        ep_rw.append(ep_reward)
-
-        # ← v3: Exponential decay
-        agent.decay_epsilon()
-
-        if ep % 10 == 0:
-            agent.update_adaptive_params()
-
-        if ep % 100 == 0:
-            pdr, delay, h = evaluate_agent(agent, env, n_eval=50)
-            pdr_hist.append(pdr)
-            if verbose:
-                avg100 = np.mean(ep_rw[-100:])
-                print(f" Ep {ep:4d}  AvgR={avg100:6.2f}"
-                      f"  PDR={pdr*100:5.2f}%"
-                      f"  Delay={delay:.1f}ms"
-                      f"  Hops={h:.1f}"
-                      f"  ε={agent.epsilon:.3f}"
-                      f"  γ={agent._gamma:.4f}")
-
-    if verbose:
-        print(f"\n آموزش کامل: {(time.time()-start)/60:.1f} دقیقه")
-    return agent, env, ep_rw
-
-
-# ═══ رسم نمودارها ══════════════════════════════════════════════
-def plot_training(ep_rewards, title="HEAD-RL v3 Training — 30 Vehicles"):
-    fig, axes = plt.subplots(2, 2, figsize=(13, 9))
-    fig.suptitle(title, fontsize=13, fontweight='bold')
-
-    # Reward
-    ax = axes[0][0]
-    ax.plot(ep_rewards, alpha=0.2, color='steelblue', lw=0.5, label='Episode')
-    w = 100
-    if len(ep_rewards) >= w:
-        ma = np.convolve(ep_rewards, np.ones(w)/w, mode='valid')
-        ax.plot(range(w-1, len(ep_rewards)), ma, color='crimson', lw=1.8, label=f'Avg-{w}')
-    ax.set_xlabel('Episode'); ax.set_ylabel('Reward')
-    ax.set_title('Training Rewards'); ax.legend(); ax.grid(alpha=0.3)
-
-    # Reward distribution
-    ax = axes[0][1]
-    ax.hist(ep_rewards, bins=50, color='steelblue', alpha=0.7, edgecolor='white')
-    ax.axvline(np.mean(ep_rewards), color='crimson', lw=2,
-               label=f'Mean={np.mean(ep_rewards):.1f}')
-    ax.set_xlabel('Reward'); ax.set_ylabel('Count')
-    ax.set_title('Reward Distribution'); ax.legend(); ax.grid(alpha=0.3)
-
-    # ε decay
-    ax = axes[1][0]
-    eps_vals = [max(0.05, 1.0 * (0.9975**ep)) for ep in range(len(ep_rewards))]
-    ax.plot(eps_vals, color='darkorange', lw=1.5)
-    ax.set_xlabel('Episode'); ax.set_ylabel('ε')
-    ax.set_title('Epsilon Decay (Exponential)'); ax.grid(alpha=0.3)
-
-    # Rolling reward
-    ax = axes[1][1]
-    if len(ep_rewards) >= 50:
-        ma50 = np.convolve(ep_rewards, np.ones(50)/50, mode='valid')
-        ax.plot(range(49, len(ep_rewards)), ma50, color='purple', lw=1.5, label='MA-50')
-    ax.set_xlabel('Episode'); ax.set_ylabel('Reward')
-    ax.set_title('Smoothed Reward (MA-50)'); ax.legend(); ax.grid(alpha=0.3)
-
-    plt.tight_layout()
-    plt.savefig('Figure_Training_v3.png', dpi=130, bbox_inches='tight')
-    plt.show(); plt.close()
-
-
-def plot_comparison(results: dict, title="Algorithm Comparison — HEAD-RL v3"):
-    algos  = list(results.keys())
-    pdrs   = [results[a][0]*100 for a in algos]
-    delays = [results[a][1]     for a in algos]
-    hops   = [results[a][2]     for a in algos]
-    colors = ['#2ecc71','#3498db','#e74c3c','#9b59b6','#f39c12']
-
-    fig, axes = plt.subplots(1, 3, figsize=(15, 4))
-    fig.suptitle(title, fontsize=13, fontweight='bold')
-    for ax, vals, lbl in zip(axes,
-            [pdrs, delays, hops],
-            ['PDR (%)', 'Avg Delay (ms)', 'Avg Hop Count']):
-        bars = ax.bar(algos, vals, color=colors[:len(algos)], width=0.5, edgecolor='white')
-        ax.bar_label(bars, fmt='%.2f', padding=3)
-        ax.set_ylabel(lbl); ax.set_title(lbl)
-        ax.grid(axis='y', alpha=0.3)
-        ax.tick_params(axis='x', labelrotation=15)
-    plt.tight_layout()
-    plt.savefig('Figure_Comparison_v3.png', dpi=130, bbox_inches='tight')
-    plt.show(); plt.close()
-
-
-def plot_scalability(sc_results: dict):
-    counts = SCALABILITY_CONFIG['vehicle_counts']
-    fig, axes = plt.subplots(1, 3, figsize=(15, 4))
-    fig.suptitle('Scalability Analysis — HEAD-RL v3', fontsize=13, fontweight='bold')
-    styles = {'HEAD-RL v3': ('o','#2ecc71',2.0),
-              'GPSR':       ('s','#3498db',1.5),
-              'GreedyQoS':  ('D','#e74c3c',1.5),
-              'Random':     ('x','#9b59b6',1.5)}
-    for ax, key, ylabel in zip(axes,
-            ['pdr','delay','hops'],
-            ['PDR (%)', 'Avg Delay (ms)', 'Avg Hop Count']):
-        for algo, (mk, cl, lw) in styles.items():
-            if algo in sc_results:
-                vals = [sc_results[algo][n][0 if key=='pdr' else 1 if key=='delay' else 2]
-                        for n in counts]
-                if key == 'pdr': vals = [v*100 for v in vals]
-                ax.plot(counts, vals, marker=mk, color=cl, lw=lw, label=algo)
-        ax.set_xlabel('Number of Vehicles')
-        ax.set_ylabel(ylabel); ax.set_title(ylabel)
-        ax.legend(fontsize=8); ax.grid(alpha=0.3)
-    plt.tight_layout()
-    plt.savefig('Figure_Scalability_v3.png', dpi=130, bbox_inches='tight')
-    plt.show(); plt.close()
-
-
-# ═══ MAIN ══════════════════════════════════════════════════════
 def main():
-    print("=" * 62)
-    print("  HEAD-RL v3  — اصلاح Delay + Reward Hacking")
-    print(f"  obs_dim={DRL_CONFIG['observation_dim']}  state_dim={DRL_CONFIG['state_dim']}")
-    print(f"  Clustering=ON  Fuzzy=ON  Adaptive=ON  HopPenalty=ON")
-    print("=" * 62)
+    t0 = time.time()
+    np.random.seed(2024)
 
-    agent, env, ep_rewards = train_headrl(num_vehicles=30, verbose=True)
-    plot_training(ep_rewards)
+    # ── ۱) آموزش HEAD-RL ─────────────────────────────────────────────
+    banner(f"1) Training proposed algorithm: {ALGO_NAME}  (nv={NV_MAIN}, ep={EP_MAIN})")
+    agent_h, env_h, hist_h = train_agent('HEAD-RL', NV_MAIN, EP_MAIN, verbose=True,
+                                         eval_every=200 if not QUICK else 100)
+    os.makedirs('models', exist_ok=True)
+    agent_h.save('models/headrl_main.pth')
 
-    print("\n[ارزیابی نهایی 200 اپیزود...]")
-    headrl_res = evaluate_agent(agent, env)
-    gpsr_res   = gpsr_routing(env)
-    greedy_res = greedy_qos_routing(env)
-    random_res = random_routing(env)
+    # ── ۲) آموزش DRLIQ (مقاله‌ی پایه) ───────────────────────────────
+    banner(f"2) Training baseline: DRLIQ  (nv={NV_MAIN}, ep={EP_MAIN})")
+    agent_d, env_d, hist_d = train_agent('DRLIQ', NV_MAIN, EP_MAIN, verbose=True,
+                                         eval_every=200 if not QUICK else 100)
 
-    results = {
-        'HEAD-RL v3': headrl_res,
-        'GPSR':       gpsr_res,
-        'GreedyQoS':  greedy_res,
-        'Random':     random_res,
-    }
+    # ── ۳) ارزیابیِ عادلانه روی سناریوهای یکسان ──────────────────────
+    banner(f"3) Fair evaluation on {N_EVAL} identical scenarios")
+    results = {}
+    results['HEAD-RL']  = evaluate_policy(env_h, make_rl_policy(agent_h), N_EVAL, SEED_EVAL, agent_h)
+    results['DRLIQ']    = evaluate_policy(env_d, make_rl_policy(agent_d), N_EVAL, SEED_EVAL, agent_d)
+    results['GPSR']     = evaluate_policy(env_h, gpsr_policy,      N_EVAL, SEED_EVAL)
+    results['GreedyQoS']= evaluate_policy(env_h, greedy_qos_policy,N_EVAL, SEED_EVAL)
+    results['Random']   = evaluate_policy(env_h, random_policy,    N_EVAL, SEED_EVAL)
 
-    print(f"\n{'Algorithm':14s}  {'PDR':>8s}  {'Delay(ms)':>10s}  {'Hops':>6s}")
-    print("─" * 45)
-    for algo, (pdr, delay, h) in results.items():
-        print(f"{algo:14s}  {pdr*100:7.2f}%  {delay:9.2f}ms  {h:5.2f}")
+    print(f"\n{'Algorithm':11s} {'PDR':>7s} {'Delay':>9s} {'Hops':>6s} {'NRL':>6s} {'Thrpt':>7s} {'QoS':>6s}")
+    print("-" * 60)
+    for a, r in results.items():
+        print(f"{a:11s} {r['pdr']*100:6.2f}% {r['delay']:7.2f}ms {r['hops']:6.2f} "
+              f"{r['overhead']:6.2f} {r['throughput']:6.2f} {r['qos']:6.3f}")
 
-    plot_comparison(results)
+    # ── ۴) مقیاس‌پذیری ───────────────────────────────────────────────
+    banner("4) Scalability experiment")
+    counts = SCALABILITY_CONFIG['vehicle_counts']
+    sc = {a: {} for a in ['HEAD-RL', 'GPSR', 'GreedyQoS', 'Random']}
+    for n in counts:
+        print(f"  • {n} vehicles ...", flush=True)
+        a_sc, e_sc, _ = train_agent('HEAD-RL', n, EP_SCALE, verbose=False,
+                                     eval_every=EP_SCALE + 1)
+        sc['HEAD-RL'][n]   = evaluate_policy(e_sc, make_rl_policy(a_sc), N_EVAL//2, SEED_EVAL, a_sc)
+        sc['GPSR'][n]      = evaluate_policy(e_sc, gpsr_policy,      N_EVAL//2, SEED_EVAL)
+        sc['GreedyQoS'][n] = evaluate_policy(e_sc, greedy_qos_policy,N_EVAL//2, SEED_EVAL)
+        sc['Random'][n]    = evaluate_policy(e_sc, random_policy,    N_EVAL//2, SEED_EVAL)
 
-    print("\n[مقیاس‌پذیری...]")
-    sc_res = {'HEAD-RL v3': {}, 'GPSR': {}, 'GreedyQoS': {}, 'Random': {}}
-    for n in SCALABILITY_CONFIG['vehicle_counts']:
-        print(f"  {n} خودرو ...", end=' ', flush=True)
-        sc_env = VANETEnvironment(num_vehicles=n)
-        sc_ag  = DQNAgent(sc_env.observation_dim, sc_env.action_dim)
-        for ep in range(SCALABILITY_CONFIG['episodes_per_count']):
-            st = sc_env.reset(); done = False
-            while not done:
-                nv = max(len(sc_env.current_neighbors), 1)
-                ac = sc_ag.select_action(st, nv)
-                st, r, done, _ = sc_env.step(ac)
-                sc_ag.store(st, ac, r, st, float(done))
-                sc_ag.train_step()
-            sc_ag.decay_epsilon()
-            if ep % 10 == 0: sc_ag.update_adaptive_params()
-        sc_res['HEAD-RL v3'][n] = evaluate_agent(sc_ag, sc_env,
-                                    SCALABILITY_CONFIG['eval_runs'])
-        sc_res['GPSR'][n]       = gpsr_routing(sc_env)
-        sc_res['GreedyQoS'][n]  = greedy_qos_routing(sc_env)
-        sc_res['Random'][n]     = random_routing(sc_env)
-        print("✓")
+    # ── ۵) Ablation ─────────────────────────────────────────────────
+    banner("5) Ablation study")
+    ab = {}
+    for prof in ['HEAD-RL', '-Fuzzy', '-Cluster', '-Shaping', 'DRLIQ']:
+        print(f"  • profile {prof} ...", flush=True)
+        a_ab, e_ab, _ = train_agent(prof, NV_MAIN, EP_ABL, verbose=False,
+                                     eval_every=EP_ABL + 1)
+        ab[prof] = evaluate_policy(e_ab, make_rl_policy(a_ab), N_EVAL//2, SEED_EVAL, a_ab)
 
-    plot_scalability(sc_res)
-    print("\n کار تمام شد.")
+    # ── ۶) تولید نمودارها ────────────────────────────────────────────
+    banner("6) Generating figures")
+    plots.plot_training_curves(hist_h)
+    plots.plot_convergence_compare(hist_h, hist_d)
+    plots.plot_metric_bars(results)
+    plots.plot_scalability(counts, sc)
+    plots.plot_delay_cdf(results)
+    plots.plot_boxplots(results)
+    plots.plot_radar(results)
+    plots.plot_ablation(ab)
+    plots.plot_heatmap(counts, sc)
+    plots.plot_improvement(results)
+    topology_snapshot(env_h, agent_h)
+
+    # ── ذخیره‌ی خلاصه‌ی عددی ─────────────────────────────────────────
+    summary = {a: {k: float(v) for k, v in r.items()
+                   if k in ('pdr', 'delay', 'hops', 'overhead', 'throughput', 'qos')}
+               for a, r in results.items()}
+    with open(os.path.join(RESULTS_DIR, 'summary.json'), 'w') as f:
+        json.dump(summary, f, indent=2)
+
+    banner(f"DONE in {(time.time()-t0)/60:.1f} min — figures in figures/  summary in results/summary.json")
 
 
 if __name__ == '__main__':
