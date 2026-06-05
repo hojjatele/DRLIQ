@@ -1,0 +1,24 @@
+
+==================================================================
+  1) Training proposed algorithm: HEAD-RL  (nv=80, ep=5000)
+==================================================================
+ [HEAD-RL  ] Ep  200  AvgR= -2.89  PDR= 66.7%  Delay=6.52ms  Hops=3.7  ε=0.548
+ [HEAD-RL  ] Ep  400  AvgR=  4.74  PDR= 65.0%  Delay=5.22ms  Hops=3.2  ε=0.301
+ [HEAD-RL  ] Ep  600  AvgR=  6.44  PDR= 66.7%  Delay=6.00ms  Hops=3.6  ε=0.165
+ [HEAD-RL  ] Ep  800  AvgR=  6.70  PDR= 65.0%  Delay=5.64ms  Hops=3.2  ε=0.090
+ [HEAD-RL  ] Ep 1000  AvgR=  7.80  PDR= 65.0%  Delay=5.65ms  Hops=3.3  ε=0.050
+ [HEAD-RL  ] Ep 1200  AvgR=  7.41  PDR= 66.7%  Delay=5.94ms  Hops=3.5  ε=0.027
+ [HEAD-RL  ] Ep 1400  AvgR=  7.55  PDR= 66.7%  Delay=6.19ms  Hops=3.5  ε=0.020
+ [HEAD-RL  ] Ep 1600  AvgR=  7.58  PDR= 63.3%  Delay=5.28ms  Hops=3.1  ε=0.020
+ [HEAD-RL  ] Ep 1800  AvgR=  8.07  PDR= 66.7%  Delay=5.21ms  Hops=3.2  ε=0.020
+ [HEAD-RL  ] Ep 2000  AvgR=  6.22  PDR= 65.0%  Delay=5.32ms  Hops=3.2  ε=0.020
+ [HEAD-RL  ] Ep 2200  AvgR=  8.73  PDR= 68.3%  Delay=5.33ms  Hops=3.2  ε=0.020
+ [HEAD-RL  ] Ep 2400  AvgR=  9.86  PDR= 68.3%  Delay=5.33ms  Hops=3.2  ε=0.020
+ [HEAD-RL  ] Ep 2600  AvgR=  5.42  PDR= 68.3%  Delay=5.25ms  Hops=3.2  ε=0.020
+ [HEAD-RL  ] Ep 2800  AvgR=  8.49  PDR= 66.7%  Delay=5.22ms  Hops=3.2  ε=0.020
+ [HEAD-RL  ] Ep 3000  AvgR=  8.24  PDR= 66.7%  Delay=5.08ms  Hops=3.1  ε=0.020
+ [HEAD-RL  ] Ep 3200  AvgR=  9.90  PDR= 65.0%  Delay=5.06ms  Hops=3.1  ε=0.020
+ [HEAD-RL  ] Ep 3400  AvgR= 10.01  PDR= 65.0%  Delay=5.04ms  Hops=3.1  ε=0.020
+ [HEAD-RL  ] Ep 3600  AvgR= 10.49  PDR= 66.7%  Delay=5.93ms  Hops=3.6  ε=0.020
+ [HEAD-RL  ] Ep 3800  AvgR= 10.03  PDR= 65.0%  Delay=5.06ms  Hops=3.1  ε=0.020
+ [HEAD-RL  ] Ep 4000  AvgR=  8.67  PDR= 65.0%  Delay=5.09ms  Hops=3.1  ε=0.020

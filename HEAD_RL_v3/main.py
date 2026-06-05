@@ -23,7 +23,7 @@ from train import train_agent
 from vanet_env import VANETEnvironment
 from dqn_agent import DQNAgent
 from baselines import (evaluate_policy, gpsr_policy, greedy_qos_policy,
-                       random_policy, make_rl_policy)
+                       random_policy, make_rl_policy, aodv_policy, DSRPolicy)
 import plots
 
 QUICK = '--quick' in sys.argv
@@ -99,6 +99,8 @@ def main():
     results['HEAD-RL']  = evaluate_policy(env_h, make_rl_policy(agent_h), N_EVAL, SEED_EVAL, agent_h)
     results['DRLIQ']    = evaluate_policy(env_d, make_rl_policy(agent_d), N_EVAL, SEED_EVAL, agent_d)
     results['GPSR']     = evaluate_policy(env_h, gpsr_policy,      N_EVAL, SEED_EVAL)
+    results['AODV']     = evaluate_policy(env_h, aodv_policy,      N_EVAL, SEED_EVAL)
+    results['DSR']      = evaluate_policy(env_h, DSRPolicy(),      N_EVAL, SEED_EVAL)
     results['GreedyQoS']= evaluate_policy(env_h, greedy_qos_policy,N_EVAL, SEED_EVAL)
     results['Random']   = evaluate_policy(env_h, random_policy,    N_EVAL, SEED_EVAL)
 
@@ -111,15 +113,18 @@ def main():
     # ── ۴) مقیاس‌پذیری ───────────────────────────────────────────────
     banner("4) Scalability experiment")
     counts = SCALABILITY_CONFIG['vehicle_counts']
-    sc = {a: {} for a in ['HEAD-RL', 'GPSR', 'GreedyQoS', 'Random']}
+    sc = {a: {} for a in ['HEAD-RL', 'DRLIQ', 'GPSR', 'AODV', 'DSR']}
     for n in counts:
         print(f"  • {n} vehicles ...", flush=True)
         a_sc, e_sc, _ = train_agent('HEAD-RL', n, EP_SCALE, verbose=False,
                                      eval_every=EP_SCALE + 1)
-        sc['HEAD-RL'][n]   = evaluate_policy(e_sc, make_rl_policy(a_sc), N_EVAL//2, SEED_EVAL, a_sc)
-        sc['GPSR'][n]      = evaluate_policy(e_sc, gpsr_policy,      N_EVAL//2, SEED_EVAL)
-        sc['GreedyQoS'][n] = evaluate_policy(e_sc, greedy_qos_policy,N_EVAL//2, SEED_EVAL)
-        sc['Random'][n]    = evaluate_policy(e_sc, random_policy,    N_EVAL//2, SEED_EVAL)
+        a_dq, e_dq, _ = train_agent('DRLIQ', n, EP_SCALE, verbose=False,
+                                     eval_every=EP_SCALE + 1)
+        sc['HEAD-RL'][n] = evaluate_policy(e_sc, make_rl_policy(a_sc), N_EVAL//2, SEED_EVAL, a_sc)
+        sc['DRLIQ'][n]   = evaluate_policy(e_dq, make_rl_policy(a_dq), N_EVAL//2, SEED_EVAL, a_dq)
+        sc['GPSR'][n]    = evaluate_policy(e_sc, gpsr_policy,  N_EVAL//2, SEED_EVAL)
+        sc['AODV'][n]    = evaluate_policy(e_sc, aodv_policy,  N_EVAL//2, SEED_EVAL)
+        sc['DSR'][n]     = evaluate_policy(e_sc, DSRPolicy(),  N_EVAL//2, SEED_EVAL)
 
     # ── ۵) Ablation ─────────────────────────────────────────────────
     banner("5) Ablation study")
