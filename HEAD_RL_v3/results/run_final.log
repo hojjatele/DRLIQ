@@ -3,3 +3,5 @@
   1) Training proposed algorithm: HEAD-RL  (nv=80, ep=5000)
 ==================================================================
  [HEAD-RL  ] Ep  200  AvgR= -7.57  PDR= 76.7%  Delay=7.20ms  Hops=5.0  ε=0.548
+ [HEAD-RL  ] Ep  400  AvgR=  3.98  PDR= 68.3%  Delay=5.20ms  Hops=3.2  ε=0.301
+ [HEAD-RL  ] Ep  600  AvgR=  7.23  PDR= 65.0%  Delay=5.41ms  Hops=3.2  ε=0.165
