@@ -80,6 +80,8 @@ def topology_snapshot(env_h, agent_h, seed=90_000):
 def main():
     t0 = time.time()
     np.random.seed(2024)
+    import torch
+    torch.manual_seed(2024)   # تکرارپذیریِ مقداردهیِ اولیه‌ی شبکه‌ی Q
 
     # ── ۱) آموزش HEAD-RL ─────────────────────────────────────────────
     banner(f"1) Training proposed algorithm: {ALGO_NAME}  (nv={NV_MAIN}, ep={EP_MAIN})")
