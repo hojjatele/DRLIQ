@@ -34,10 +34,13 @@ COLORS = {
     'HEAD-RL':   '#27ae60',   # سبز شاخص (پیشنهادی)
     'DRLIQ':     '#2980b9',   # آبی
     'GPSR':      '#e67e22',   # نارنجی
+    'AODV':      '#16a085',   # سبز-آبی
+    'DSR':       '#d35400',   # نارنجی تیره
     'GreedyQoS': '#8e44ad',   # بنفش
     'Random':    '#95a5a6',   # خاکستری
 }
-MARKERS = {'HEAD-RL': 'o', 'DRLIQ': 's', 'GPSR': '^', 'GreedyQoS': 'D', 'Random': 'x'}
+MARKERS = {'HEAD-RL': 'o', 'DRLIQ': 's', 'GPSR': '^', 'AODV': 'v',
+           'DSR': 'P', 'GreedyQoS': 'D', 'Random': 'x'}
 
 
 def _c(name):  return COLORS.get(name, '#34495e')

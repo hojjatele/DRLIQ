@@ -1,0 +1,111 @@
+
+==================================================================
+  1) Training proposed algorithm: HEAD-RL  (nv=80, ep=5000)
+==================================================================
+ [HEAD-RL  ] Ep  200  AvgR= -2.89  PDR= 66.7%  Delay=6.52ms  Hops=3.7  ε=0.548
+ [HEAD-RL  ] Ep  400  AvgR=  4.74  PDR= 65.0%  Delay=5.22ms  Hops=3.2  ε=0.301
+ [HEAD-RL  ] Ep  600  AvgR=  6.44  PDR= 66.7%  Delay=6.00ms  Hops=3.6  ε=0.165
+ [HEAD-RL  ] Ep  800  AvgR=  6.70  PDR= 65.0%  Delay=5.64ms  Hops=3.2  ε=0.090
+ [HEAD-RL  ] Ep 1000  AvgR=  7.80  PDR= 65.0%  Delay=5.65ms  Hops=3.3  ε=0.050
+ [HEAD-RL  ] Ep 1200  AvgR=  7.41  PDR= 66.7%  Delay=5.94ms  Hops=3.5  ε=0.027
+ [HEAD-RL  ] Ep 1400  AvgR=  7.55  PDR= 66.7%  Delay=6.19ms  Hops=3.5  ε=0.020
+ [HEAD-RL  ] Ep 1600  AvgR=  7.58  PDR= 63.3%  Delay=5.28ms  Hops=3.1  ε=0.020
+ [HEAD-RL  ] Ep 1800  AvgR=  8.07  PDR= 66.7%  Delay=5.21ms  Hops=3.2  ε=0.020
+ [HEAD-RL  ] Ep 2000  AvgR=  6.22  PDR= 65.0%  Delay=5.32ms  Hops=3.2  ε=0.020
+ [HEAD-RL  ] Ep 2200  AvgR=  8.73  PDR= 68.3%  Delay=5.33ms  Hops=3.2  ε=0.020
+ [HEAD-RL  ] Ep 2400  AvgR=  9.86  PDR= 68.3%  Delay=5.33ms  Hops=3.2  ε=0.020
+ [HEAD-RL  ] Ep 2600  AvgR=  5.42  PDR= 68.3%  Delay=5.25ms  Hops=3.2  ε=0.020
+ [HEAD-RL  ] Ep 2800  AvgR=  8.49  PDR= 66.7%  Delay=5.22ms  Hops=3.2  ε=0.020
+ [HEAD-RL  ] Ep 3000  AvgR=  8.24  PDR= 66.7%  Delay=5.08ms  Hops=3.1  ε=0.020
+ [HEAD-RL  ] Ep 3200  AvgR=  9.90  PDR= 65.0%  Delay=5.06ms  Hops=3.1  ε=0.020
+ [HEAD-RL  ] Ep 3400  AvgR= 10.01  PDR= 65.0%  Delay=5.04ms  Hops=3.1  ε=0.020
+ [HEAD-RL  ] Ep 3600  AvgR= 10.49  PDR= 66.7%  Delay=5.93ms  Hops=3.6  ε=0.020
+ [HEAD-RL  ] Ep 3800  AvgR= 10.03  PDR= 65.0%  Delay=5.06ms  Hops=3.1  ε=0.020
+ [HEAD-RL  ] Ep 4000  AvgR=  8.67  PDR= 65.0%  Delay=5.09ms  Hops=3.1  ε=0.020
+ [HEAD-RL  ] Ep 4200  AvgR=  8.19  PDR= 63.3%  Delay=5.03ms  Hops=3.1  ε=0.020
+ [HEAD-RL  ] Ep 4400  AvgR=  9.69  PDR= 65.0%  Delay=6.10ms  Hops=3.4  ε=0.020
+ [HEAD-RL  ] Ep 4600  AvgR=  9.50  PDR= 66.7%  Delay=5.79ms  Hops=3.4  ε=0.020
+ [HEAD-RL  ] Ep 4800  AvgR=  7.72  PDR= 65.0%  Delay=5.70ms  Hops=3.3  ε=0.020
+ [HEAD-RL  ] Ep 5000  AvgR=  7.36  PDR= 65.0%  Delay=5.26ms  Hops=3.0  ε=0.020
+   ⏱ HEAD-RL: 10.0 min
+
+==================================================================
+  2) Training baseline: DRLIQ  (nv=80, ep=5000)
+==================================================================
+ [DRLIQ    ] Ep  200  AvgR=  1.88  PDR= 66.7%  Delay=5.91ms  Hops=3.6  ε=0.548
+ [DRLIQ    ] Ep  400  AvgR=  6.05  PDR= 65.0%  Delay=6.78ms  Hops=3.4  ε=0.301
+ [DRLIQ    ] Ep  600  AvgR=  7.12  PDR= 63.3%  Delay=8.00ms  Hops=3.6  ε=0.165
+ [DRLIQ    ] Ep  800  AvgR=  7.58  PDR= 63.3%  Delay=7.62ms  Hops=3.6  ε=0.090
+ [DRLIQ    ] Ep 1000  AvgR= 10.99  PDR= 60.0%  Delay=5.82ms  Hops=3.3  ε=0.050
+ [DRLIQ    ] Ep 1200  AvgR=  8.07  PDR= 63.3%  Delay=6.01ms  Hops=3.4  ε=0.027
+ [DRLIQ    ] Ep 1400  AvgR=  9.79  PDR= 60.0%  Delay=6.23ms  Hops=3.4  ε=0.020
+ [DRLIQ    ] Ep 1600  AvgR=  9.02  PDR= 70.0%  Delay=6.97ms  Hops=4.0  ε=0.020
+ [DRLIQ    ] Ep 1800  AvgR=  9.60  PDR= 63.3%  Delay=6.33ms  Hops=3.7  ε=0.020
+ [DRLIQ    ] Ep 2000  AvgR=  8.64  PDR= 61.7%  Delay=5.66ms  Hops=3.1  ε=0.020
+ [DRLIQ    ] Ep 2200  AvgR=  9.56  PDR= 66.7%  Delay=6.58ms  Hops=3.5  ε=0.020
+ [DRLIQ    ] Ep 2400  AvgR= 10.63  PDR= 65.0%  Delay=6.30ms  Hops=3.5  ε=0.020
+ [DRLIQ    ] Ep 2600  AvgR=  9.06  PDR= 61.7%  Delay=5.61ms  Hops=3.1  ε=0.020
+ [DRLIQ    ] Ep 2800  AvgR=  9.64  PDR= 65.0%  Delay=5.61ms  Hops=3.0  ε=0.020
+ [DRLIQ    ] Ep 3000  AvgR= 10.00  PDR= 63.3%  Delay=5.71ms  Hops=3.2  ε=0.020
+ [DRLIQ    ] Ep 3200  AvgR=  9.55  PDR= 63.3%  Delay=5.76ms  Hops=3.2  ε=0.020
+ [DRLIQ    ] Ep 3400  AvgR=  9.27  PDR= 63.3%  Delay=5.36ms  Hops=3.1  ε=0.020
+ [DRLIQ    ] Ep 3600  AvgR=  7.45  PDR= 58.3%  Delay=5.73ms  Hops=3.0  ε=0.020
+ [DRLIQ    ] Ep 3800  AvgR= 10.10  PDR= 65.0%  Delay=8.46ms  Hops=3.5  ε=0.020
+ [DRLIQ    ] Ep 4000  AvgR=  8.23  PDR= 56.7%  Delay=5.99ms  Hops=3.0  ε=0.020
+ [DRLIQ    ] Ep 4200  AvgR= 10.26  PDR= 61.7%  Delay=6.94ms  Hops=3.5  ε=0.020
+ [DRLIQ    ] Ep 4400  AvgR=  9.92  PDR= 58.3%  Delay=5.42ms  Hops=2.9  ε=0.020
+ [DRLIQ    ] Ep 4600  AvgR= 11.08  PDR= 60.0%  Delay=5.72ms  Hops=2.9  ε=0.020
+ [DRLIQ    ] Ep 4800  AvgR=  9.80  PDR= 61.7%  Delay=5.74ms  Hops=3.0  ε=0.020
+ [DRLIQ    ] Ep 5000  AvgR=  9.59  PDR= 63.3%  Delay=6.16ms  Hops=3.3  ε=0.020
+   ⏱ DRLIQ: 8.9 min
+
+==================================================================
+  3) Fair evaluation on 350 identical scenarios
+==================================================================
+
+Algorithm       PDR     Delay   Hops    NRL   Thrpt    QoS
+------------------------------------------------------------
+HEAD-RL      70.00%    6.02ms   3.24   6.79   1.77  0.505
+DRLIQ        70.29%    6.40ms   3.29   6.70   1.68  0.490
+GPSR         64.86%    7.50ms   2.83   6.99   1.53  0.455
+AODV         65.14%    8.28ms   2.83   6.66   1.54  0.444
+DSR          65.14%    8.28ms   2.83   6.66   1.54  0.444
+GreedyQoS    21.43%   18.62ms  13.53  75.65   0.53  0.693
+Random       15.71%   21.83ms   9.00  71.27   0.68  0.505
+
+==================================================================
+  4) Scalability experiment
+==================================================================
+  • 20 vehicles ...
+  • 40 vehicles ...
+  • 60 vehicles ...
+  • 80 vehicles ...
+  • 100 vehicles ...
+
+==================================================================
+  5) Ablation study
+==================================================================
+  • profile HEAD-RL ...
+  • profile -Fuzzy ...
+  • profile -Cluster ...
+  • profile -Shaping ...
+  • profile DRLIQ ...
+
+==================================================================
+  6) Generating figures
+==================================================================
+  ✔ fig01_training_curves.png
+  ✔ fig02_convergence_compare.png
+  ✔ fig03_metric_bars.png
+  ✔ fig04_scalability.png
+  ✔ fig05_delay_cdf.png
+  ✔ fig06_boxplots.png
+  ✔ fig07_radar.png
+  ✔ fig08_ablation.png
+  ✔ fig09_heatmap_pdr.png
+  ✔ fig10_improvement.png
+  ✔ fig11_topology_route.png
+
+==================================================================
+  DONE in 66.3 min — figures in figures/  summary in results/summary.json
+==================================================================

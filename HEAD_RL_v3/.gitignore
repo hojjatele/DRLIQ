@@ -9,3 +9,5 @@ _*.log
 # run artifacts (figures/ ARE committed — needed for the thesis)
 results/run_full.log
 results/run_quick.log
+
+results/run_*.log

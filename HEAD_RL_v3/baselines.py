@@ -38,6 +38,82 @@ def make_rl_policy(agent):
     return _policy
 
 
+# ════════════════════════════════════════════════════════════════════
+#  پروتکل‌های کلاسیکِ توپولوژی-محور: AODV و DSR
+#  هر دو مسیرِ «کمینه-هاپ» (BFS) را پیدا می‌کنند و کیفیت لینک را نادیده
+#  می‌گیرند — همان ضعفی که HEAD-RL برطرف می‌کند.
+# ════════════════════════════════════════════════════════════════════
+from collections import deque as _deque
+
+
+def _bfs_path(env, start, dst, blocked):
+    """کوتاه‌ترین مسیر (بر حسب تعداد هاپ) از start به dst؛ گره‌های blocked ممنوع."""
+    if start.id == dst.id:
+        return [start]
+    prev = {start.id: None}
+    q = _deque([start])
+    nodes = {v.id: v for v in env.vehicles}
+    while q:
+        cur = q.popleft()
+        for nb in cur.neighbors:
+            if nb.id in prev or (nb.id in blocked and nb.id != dst.id):
+                continue
+            prev[nb.id] = cur.id
+            if nb.id == dst.id:
+                # بازسازی مسیر
+                path = [nb.id]
+                while prev[path[-1]] is not None:
+                    path.append(prev[path[-1]])
+                return [nodes[i] for i in reversed(path)]
+            q.append(nb)
+    return None
+
+
+def _action_for_node(env, node):
+    """اندیس گره‌ی هدف در لیست همسایگانِ فعلی (یا 0 اگر یافت نشد)."""
+    for a, nb in enumerate(env.current_neighbors):
+        if nb.id == node.id:
+            return a
+    return 0
+
+
+def aodv_policy(env, state):
+    """AODV: در هر هاپ کوتاه‌ترین مسیر تا مقصد را (به‌صورت واکنشی) محاسبه می‌کند."""
+    path = _bfs_path(env, env.current_node, env.destination, env.visited_nodes)
+    if path is None or len(path) < 2:
+        return 0
+    return _action_for_node(env, path[1])
+
+
+class DSRPolicy:
+    """DSR: مسیرِ منبع را یک‌بار در ابتدای اپیزود کشف و سپس همان را دنبال می‌کند
+    (source routing). اگر به‌دلیل تحرک گره‌ها لینک بشکند، به نزدیک‌ترین گزینه
+    بازمی‌گردد — مدلِ ضعفِ مسیرِ کهنه‌ی DSR."""
+    def __init__(self):
+        self._route = None
+        self._epi = None
+
+    def __call__(self, env, state):
+        # تشخیص اپیزود جدید: در ابتدای مسیر هستیم
+        if env.current_node.id == env.source.id and env.total_hops == 0:
+            self._route = _bfs_path(env, env.source, env.destination, set())
+        if not self._route:
+            return 0
+        # گرهِ بعدی روی مسیرِ ذخیره‌شده
+        try:
+            idx = next(i for i, n in enumerate(self._route)
+                       if n.id == env.current_node.id)
+        except StopIteration:
+            return aodv_policy(env, state)   # خارج از مسیر → ترمیمِ واکنشی
+        if idx + 1 >= len(self._route):
+            return 0
+        nxt = self._route[idx + 1]
+        # اگر لینک شکسته (گرهِ بعدی دیگر همسایه نیست) → نزدیک‌ترین جایگزین
+        if nxt.id not in {nb.id for nb in env.current_neighbors}:
+            return 0
+        return _action_for_node(env, nxt)
+
+
 def evaluate_policy(env, policy_fn, n_eval, seed_base, agent=None):
     """اجرای policy روی n_eval سناریوی ثابت و بازگرداندن معیارها + توزیع‌ها."""
     eps_bak = None
