@@ -260,8 +260,10 @@ class VANETEnvironment:
         phi_cur  = -self._prev_dist / _MAX_DIST
         phi_next = -new_dist / _MAX_DIST
         F    = REWARD_CONFIG['shaping_scale'] * (_SHAPE_GAMMA * phi_next - phi_cur)
-        risk = REWARD_CONFIG['drop_penalty'] * drop_p
-        link = REWARD_CONFIG['lqs_bonus'] * (lqs - 0.5) * 2.0
+        risk = REWARD_CONFIG['drop_penalty'] * drop_p \
+            if self.features.get('risk', True) else 0.0
+        link = REWARD_CONFIG['lqs_bonus'] * (lqs - 0.5) * 2.0 \
+            if (self.features.get('lqs_reward', True) and self.features['fuzzy']) else 0.0
         return F - REWARD_CONFIG['step_cost'] - risk + link
 
     def _reward_drliq(self, new_dist, lqs, qos):
